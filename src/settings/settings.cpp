@@ -269,6 +269,7 @@ namespace br_carretas::settings
             L"axle_lift", L"truck", -1, path.c_str() );
         g_settings.reverse_lift = GetPrivateProfileIntW( L"axle_lift", L"reverse_lift", 1, path.c_str() ) != 0;
         g_settings.cargo_restore = GetPrivateProfileIntW( L"general", L"cargo_restore", 1, path.c_str() ) != 0;
+        g_settings.mirror_shadows = GetPrivateProfileIntW( L"mirrors", L"shadows", 0, path.c_str() ) != 0;
         g_settings.oversize_collapsed = GetPrivateProfileIntW( L"general", L"oversize_collapsed", 0, path.c_str() ) != 0;
         g_settings.ui_tab = GetPrivateProfileIntW( L"general", L"ui_tab", 0, path.c_str() );
         if ( g_settings.ui_tab < -1 || g_settings.ui_tab > 5 ) g_settings.ui_tab = 0;
@@ -343,6 +344,8 @@ namespace br_carretas::settings
             g_settings.reverse_lift ? L"1" : L"0", path.c_str() );
         WritePrivateProfileStringW( L"general", L"cargo_restore",
             g_settings.cargo_restore ? L"1" : L"0", path.c_str() );
+        WritePrivateProfileStringW( L"mirrors", L"shadows",
+            g_settings.mirror_shadows ? L"1" : L"0", path.c_str() );
         WritePrivateProfileStringW( L"general", L"oversize_collapsed",
             g_settings.oversize_collapsed ? L"1" : L"0", path.c_str() );
         WritePrivateProfileStringW( L"general", L"ui_tab",

@@ -47,7 +47,7 @@ namespace br_carretas::prism::offsets
     constexpr uint32_t trailer_parked_state = 0x1158; // object*, non-null while the parked state is tracked
     constexpr uint32_t trailer_parked = 0x1168; // byte, 1 = parked/locked, cleared by native attach
     constexpr uint32_t trailer_parked_registered = 0x1228; // byte, 1 = parked-state record registered; gates the per-frame pose re-assertion
-    constexpr uint32_t trailer_brace_state = 0x1160; // byte, 1 = landing gear down (re-asserted on parked pieces)
+    constexpr uint32_t trailer_brace_state = 0x1160; // refcounted object* (brace sub-object) - NOT a flag byte; the legs pose floats are +0x123C/+0x1240 (0 = down, 1 = up), written by set_brace
 
     // Lamp feed + light source + hose state, read out of the native lamp
     // bodies: the mask setter (0x1409DB4B0) writes the lamp byte at +0x2A0
@@ -60,7 +60,7 @@ namespace br_carretas::prism::offsets
     constexpr uint32_t trailer_lamp_mask = 0x02A0; // byte, bit 0 = lamp feed on
     constexpr uint32_t trailer_light_ctx = 0x0110; // light-source context object*, +0x18 = owner vehicle
     constexpr uint32_t trailer_lines_connected = 0x0E5D; // byte, 1 = hoses drawn
-    constexpr uint32_t trailer_leg_up = 0x1254; // byte, 0 = landing gear down
+    constexpr uint32_t trailer_leg_up = 0x1254; // stale - unused; post-1.62.4 the legs pose lives at +0x123C/+0x1240 floats
     constexpr uint32_t trailer_gear_lever = 0x0FD0; // byte, 0 = gear handle in "down" position
 
     // More fields from the native attach/detach code: connect_slave copies the
@@ -109,7 +109,7 @@ namespace br_carretas::prism::offsets
     // nothing is written while the controller state is not "down".
     // Field is +0x6C8 - verified via the
     // trailer init storing the controller and the set_state wrapper reading it.
-    constexpr uint32_t trailer_lift_controller = 0x06C8; // axle lift controller
+    constexpr uint32_t trailer_lift_controller = 0x6C8; // axle lift controller
     constexpr uint32_t lift_controller_state = 0x003C; // byte: 0 down, 1 lowering, 2 raising, 3 up
     constexpr uint32_t lift_controller_axle_mask = 0x0038; // uint32_t, one bit per axle
     constexpr uint32_t lift_controller_axle_count = 0x0008; // uint32_t

@@ -78,6 +78,8 @@ namespace br_carretas::settings
         int32_t air_boost = 0;
         // air lost per game hour while the engine is off (bar/h, 0 = none)
         float air_leak = 0.f;
+        // mirror shadow layer: sombras desenhadas nos espelhos pelo plugin
+        bool mirror_shadows = false;
     };
 
     // diagnostic section for CCore::dlog - one flag per subsystem

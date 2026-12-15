@@ -54,6 +54,9 @@ namespace br_carretas
     extern native_attach_dispatch_fn* native_attach_fn;
     extern line_state_fn* set_lines_fn;
     extern combo_hook_pos_fn* combo_hook_pos_fn_ptr;
+    using sec_kind_resolve_fn = void* __fastcall( uint64_t );
+    extern sec_kind_resolve_fn* sec_kind_resolve;
+    extern void* sec_reg_default;
 
     extern void* canon[ max_trailers ];
     extern void* canon_ee8[ max_trailers ];
@@ -167,12 +170,12 @@ namespace br_carretas
     void* hk_lane_obstacle_scan( void*, uint32_t, float, float, float* );
     void* hk_lane_obstacle_query( void*, uint32_t, float, float, float* );
     uint8_t hk_lane_obstacle_sort( void*, void*, float );
+    void hk_sec_occupants( void*, void*, void*, void*, void*, void* );
     void lane_sweep_containers();
     void hk_pre_detach( void*, void* );
     void hk_detach_dispatch( void*, uint8_t, uint64_t );
     void hk_detach_dispatch_raw( void*, uint8_t, uint64_t );
     uint8_t hk_lamp_mask( void*, uint8_t );
-    void hk_lamp_propagate( void*, uint32_t );
     void hk_apply_cables( void*, void*, int, int, int );
     void hk_set_lines( void*, uint8_t, uint8_t );
     void hk_hose_update( void*, void* );

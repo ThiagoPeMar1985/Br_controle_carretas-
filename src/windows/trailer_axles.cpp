@@ -119,15 +119,20 @@ namespace br_carretas
             ui::right_side( bw );
             if ( ImGui::Button( fmt::format( "{}##lift", label ).c_str(), ImVec2( bw, 0.f ) ) )
             {
-                prism::offsets::field< uint8_t >( controller, prism::offsets::lift_controller_state ) =
-                    up ? 1 : 2;
-                if ( auto* ga = CCore::g_instance->get_game_actor() )
+                defer_ui_action( [i, up]
                 {
-                    if ( up )
-                        prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) &= ~2u;
-                    else
-                        prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) |= 2u;
-                }
+                    auto* ctl = prism::offsets::field< void* >( trailers[ i ], prism::offsets::trailer_lift_controller );
+                    if ( ctl == nullptr ) return;
+                    prism::offsets::field< uint8_t >( ctl, prism::offsets::lift_controller_state ) =
+                        up ? 1 : 2;
+                    if ( auto* ga = CCore::g_instance->get_game_actor() )
+                    {
+                        if ( up )
+                            prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) &= ~2u;
+                        else
+                            prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) |= 2u;
+                    }
+                } );
             }
         }
 
@@ -296,15 +301,28 @@ namespace br_carretas
             const float bw = ImGui::CalcTextSize( label ).x + 20.f;
             if ( ImGui::Button( fmt::format( "{}##trucklift", label ).c_str(), ImVec2( bw, 0.f ) ) )
             {
-                prism::offsets::field< uint8_t >( ctl, prism::offsets::lift_controller_state ) =
-                    state != 0 ? 1 : 2;
-                if ( auto* ga = CCore::g_instance->get_game_actor() )
+                const uint8_t st = state;
+                defer_ui_action( [st]
                 {
-                    if ( state != 0 )
-                        prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) &= ~1u;
-                    else
-                        prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) |= 1u;
-                }
+                    void* trk = nullptr;
+                    if ( auto* ga = CCore::g_instance->get_game_actor() )
+                    {
+                        trk = prism::offsets::field< void* >( ga, prism::offsets::game_actor_truck );
+                    }
+                    void* ctl2 = trk != nullptr && readable_ptr( trk )
+                        ? prism::offsets::field< void* >( trk, prism::offsets::trailer_lift_controller )
+                        : nullptr;
+                    if ( ctl2 == nullptr ) return;
+                    prism::offsets::field< uint8_t >( ctl2, prism::offsets::lift_controller_state ) =
+                        st != 0 ? 1 : 2;
+                    if ( auto* ga = CCore::g_instance->get_game_actor() )
+                    {
+                        if ( st != 0 )
+                            prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) &= ~1u;
+                        else
+                            prism::offsets::field< uint8_t >( ga, prism::offsets::game_actor_lift_state ) |= 1u;
+                    }
+                } );
             }
         }
         else

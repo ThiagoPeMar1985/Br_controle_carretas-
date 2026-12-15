@@ -248,3 +248,13 @@ Dead ends kept for reference — do NOT reuse:
 - Hosts de junção resolvem `o30/o8` dinamicamente (leem trailer_slave na
   hora) — claims estacionados do plugin materializam nós de junção e
   arestas na corrente; por isso claims errados viram arestas erradas.
+
+## Coletor de endereços (`coletor de endereços ets2 e ats/coletor.py`)
+
+Quando o jogo atualizar: `python coletor.py` com o jogo aberto e uma
+carreta engatada. O coletor re-deriva cada endereço por assinatura/padrão/
+xref (estático, do exe em disco) e confirma os offsets de campo por coleta
+guiada ao vivo (pede freio, luzes, suspensão, desengate/engate, zoom).
+`python coletor.py --aplicar` reescreve só os VA na `va_sentinels[]` e os
+valores dos `constexpr` em `offsets.hpp` — nunca toca nas funções.
+`--jogo ats` funciona no amtrucks.exe; `--so-scan` roda só a parte estática.

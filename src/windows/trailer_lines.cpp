@@ -79,10 +79,10 @@ namespace br_carretas
         {
             void* t = canon[ i ];
             if ( !readable_ptr( t ) ||
-                 !readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x1274 ) )
+                 !readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x1244 ) )
                 continue;
             const bool jointed = joint( t ) != nullptr;
-            const float gear = prism::offsets::field< float >( t, 0x126C );
+            const float gear = prism::offsets::field< float >( t, 0x123C );
             const bool detaching_head = decoupling && coupling_trailer != nullptr && t == coupling_trailer;
             if ( jointed && gear > 0.5f && detaching_head && brace_anim_fn != nullptr )
             {
@@ -455,30 +455,6 @@ namespace br_carretas
         return lamp_mask_hook->get_original< lamp_mask_setter_fn >()( self, mask );
     }
 
-    using lamp_propagate_fn = void __fastcall( void* /*slave*/, uint32_t /*mask*/ );
-    // 161 - hook: propagação de lâmpadas pela cadeia
-    void __fastcall hk_lamp_propagate( void* self, uint32_t mask )
-    {
-        hk_timer hk_t{ HK_LAMPP };
-        if ( !settings::g_settings.cargo_restore )
-        {
-            lamp_propagate_hook->get_original< lamp_propagate_fn >()( self, mask );
-            return;
-        }
-
-        uint32_t depth = 0;
-        for ( void* p = self; p != nullptr && is_trailer_obj( p ) &&
-              depth <= max_trailers * 2; ++depth )
-        {
-            void* next = prism::offsets::field< void* >( p, prism::offsets::trailer_slave );
-            const bool dark = canon_age >= 90 && canon_index_of( p ) >= 0 &&
-                              !trailer_is_live( p );
-            prism::offsets::field< uint32_t >( p, prism::offsets::trailer_lamp_mask ) =
-                dark ? 0u : mask;
-            if ( next == p ) break;
-            p = next;
-        }
-    }
 
     // 162 - hook: cabos/mangueiras do engate
     void __fastcall hk_apply_cables( void* truck, void* trailer, int unused, int mode, int zero )
@@ -776,7 +752,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &lamp_ctx_sweep ), 158, "lamp_ctx_sweep" );
             fn_index_add( fn_addr_of( &light_watch_tick ), 159, "light_watch_tick" );
             fn_index_add( fn_addr_of( &hk_lamp_mask ), 160, "hk_lamp_mask" );
-            fn_index_add( fn_addr_of( &hk_lamp_propagate ), 161, "hk_lamp_propagate" );
+
             fn_index_add( fn_addr_of( &hk_apply_cables ), 162, "hk_apply_cables" );
             fn_index_add( fn_addr_of( &hk_set_lines ), 163, "hk_set_lines" );
             fn_index_add( fn_addr_of( &hk_hose_update ), 164, "hk_hose_update" );

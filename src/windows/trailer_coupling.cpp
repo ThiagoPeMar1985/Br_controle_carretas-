@@ -47,6 +47,9 @@ namespace br_carretas
     using cam_recompute_fn = void( void* /*camera*/, uint8_t /*reset*/ );
     anchor_relink_fn* relink_anchors_fn = nullptr;
 
+    sec_kind_resolve_fn* sec_kind_resolve = nullptr;
+    void* sec_reg_default = nullptr;
+
     prism::cvar_get_float_fn* get_cvar_float_fn = nullptr;
     void* g_traffic_cvar = nullptr;
 
@@ -220,7 +223,17 @@ namespace br_carretas
                                  trailer, parent, parent_is_truck ? 1 : 0, joint( trailer ) );
 
         arm_lane_guard();
+        void* game_actor = CCore::g_instance->get_game_actor();
+        void* head = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_trailer )
+            : nullptr;
+        repair_lamp_ctx_all();
+        sanitize_slave_walk( head );
+        sanitize_slave_walk( trailer );
+        sanitize_phys_walk( head );
+        sanitize_phys_walk( trailer );
         trailer_manual_detach( trailer, parent, parent_is_truck );
+        convoy_refresh_requested.store( true, std::memory_order_release );
         traffic_detach_done.store( true, std::memory_order_release );
     }
 
@@ -343,6 +356,7 @@ namespace br_carretas
             brace_anim_fn( trailer, 0, 1.f / 3.f );
         }
 
+        rebuild_parked_claim_links();
         unhide_detached();
         report_phys_mapping( trailer );
         dump_real_chain( "post-connect" );
@@ -1429,6 +1443,7 @@ namespace br_carretas
     {
         std::lock_guard< std::recursive_mutex > claim_lk( claim_write_mutex );
         if ( trailer == nullptr || !is_trailer_obj( trailer ) || orig == nullptr ) return;
+        arm_sec_prune();
         native_chain_call_active.store( true, std::memory_order_release );
         sever_parked_claims();
         sever_phys_claims();
@@ -2119,6 +2134,21 @@ namespace br_carretas
             }
         }
 
+        sec_kind_resolve = reinterpret_cast< sec_kind_resolve_fn* >( validated_va( 0x1401E7600 ) );
+        sec_reg_default = reinterpret_cast< void* >( validated_va( 0x1427BB558 ) );
+        if ( const auto addr = validated_va( 0x14153E870 ) )
+        {
+            sec_occupants_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
+                "sec_occupants", addr,
+                reinterpret_cast< uint64_t >( &hk_sec_occupants ) );
+            if ( sec_occupants_hook != nullptr )
+            {
+                sec_occupants_hook->hook();
+                CCore::g_instance->info( "sec_occupants hook ativo em {:p}",
+                    reinterpret_cast< void* >( addr ) );
+            }
+        }
+
         if ( const auto addr = validated_va( 0x140789C20 ) )
         {
             trailer_disconnect_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
@@ -2172,16 +2202,6 @@ namespace br_carretas
             }
         }
 
-        if ( const auto addr = validated_va( 0x140790DC0 ) )
-        {
-            lamp_propagate_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
-                "lamp_propagate", addr,
-                reinterpret_cast< uint64_t >( &hk_lamp_propagate ) );
-            if ( lamp_propagate_hook != nullptr )
-            {
-                lamp_propagate_hook->hook();
-            }
-        }
 
         if ( const auto addr = validated_va( 0x1409555F0 ) )
         {

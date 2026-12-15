@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -29,6 +31,10 @@ namespace br_carretas
 {
     constexpr uint32_t max_trailers = 20;
 
+    // ações de botão que escrevem no jogo vão pra fila e rodam na thread do jogo no update()
+    void defer_ui_action( std::function< void() > fn );
+    void run_deferred_ui_actions();
+
     struct va_sentinel { uint64_t old_va; uint64_t va; const uint8_t* sig; uint32_t len; };
 
     inline const va_sentinel va_sentinels[] = {
@@ -37,114 +43,120 @@ namespace br_carretas
         // 002 - leitora de cvar float
         { 0x1401DB560, 0x1401e2820, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x48\x83\xb9\x20\x01\x00\x00\x00\x48\x8b\xd9\x74\x39\x0f", 20 },
         // 003 - despachante de engate nativo
-        { 0x1405DCC20, 0x1405db530, ( const uint8_t* )"\x48\x89\x5c\x24\x18\x48\x89\x74\x24\x20\x55\x48\x8d\xac\x24\xd0\xfd\xff\xff\x48", 20 },
+        { 0x1405DCC20, 0x1405db870, ( const uint8_t* )"\x48\x89\x5c\x24\x18\x48\x89\x74\x24\x20\x55\x48\x8d\xac\x24\xd0\xfd\xff\xff\x48", 20 },
         // 004 - religa âncoras de tráfego
-        { 0x140623C90, 0x140622f60, ( const uint8_t* )"\x4c\x6b\x41\x20\x70\x48\x8b\x41\x18\x4c\x03\xc0\x49\x3b\xc0\x74\x2e\x80\x78\x04", 20 },
+        { 0x140623C90, 0x1406232a0, ( const uint8_t* )"\x4c\x6b\x41\x20\x70\x48\x8b\x41\x18\x4c\x03\xc0\x49\x3b\xc0\x74\x2e\x80\x78\x04", 20 },
         // 005 - post_event - dispara evento no jogo
-        { 0x140623DA0, 0x140623070, ( const uint8_t* )"\x44\x89\x4c\x24\x20\x4c\x89\x44\x24\x18\x48\x89\x54\x24\x10\x55\x57\x41\x56\x48", 20 },
+        { 0x140623DA0, 0x1406233b0, ( const uint8_t* )"\x44\x89\x4c\x24\x20\x4c\x89\x44\x24\x18\x48\x89\x54\x24\x10\x55\x57\x41\x56\x48", 20 },
         // 006 - destrutor de carreta
-        { 0x1406359E0, 0x14062a650, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20\x8b\xda\x48\x8b\xf9\xe8\x6c\xfe\xff\xff", 20 },
+        { 0x1406359E0, 0x14062a990, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20\x8b\xda\x48\x8b\xf9\xe8\x6c\xfe\xff\xff", 20 },
         // 007 - engate vfunc98 impl A
-        { 0x140639090, 0x14062dd20, ( const uint8_t* )"\x40\x53\x48\x83\xec\x30\x0f\xb6\x44\x24\x68\x48\x8b\xd9\x88\x44\x24\x28\x0f\xb6", 20 },
+        { 0x140639090, 0x14062e060, ( const uint8_t* )"\x40\x53\x48\x83\xec\x30\x0f\xb6\x44\x24\x68\x48\x8b\xd9\x88\x44\x24\x28\x0f\xb6", 20 },
         // 008 - engate vfunc98 impl B
-        { 0x1407890A0, 0x140774710, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x18\x55\x56\x57\x41\x54\x41\x55\x41\x56\x41\x57\x48\x8d", 20 },
+        { 0x1407890A0, 0x140774a50, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x18\x55\x56\x57\x41\x54\x41\x55\x41\x56\x41\x57\x48\x8d", 20 },
         // 009 - desengate vfunc99 impl
-        { 0x140789C20, 0x140775290, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x30\x48\x8b\x05\x0f\xfd\xf9\x02\x48\x8b\xd9", 20 },
+        { 0x140789C20, 0x1407755d0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x30\x48\x8b\x05\x87\x1b\xfa\x02\x48\x8b\xd9", 20 },
         // 010 - set_lines - liga/desliga linhas
-        { 0x140874010, 0x1408632b0, ( const uint8_t* )"\x40\x57\x41\x56\x48\x83\xec\x58\x44\x0f\xb6\xf2\x48\x8b\xf9\x3a\x91\x5d\x0e\x00", 20 },
+        { 0x140874010, 0x140863a60, ( const uint8_t* )"\x40\x57\x41\x56\x48\x83\xec\x58\x44\x0f\xb6\xf2\x48\x8b\xf9\x3a\x91\x5d\x0e\x00", 20 },
         // 011 - apply_cables - aplica cabos
-        { 0x1408762E0, 0x140865580, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x20\x8b\x7c\x24\x50\x41", 20 },
+        { 0x1408762E0, 0x140865d30, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x20\x8b\x7c\x24\x50\x41", 20 },
         // 012 - settle da carreta no engate
-        { 0x1409FB700, 0x14096df40, ( const uint8_t* )"\x48\x8b\xc4\x53\x48\x81\xec\xa0\x00\x00\x00\x0f\x29\x70\xe8\x48\x8d\x50\x88\xf3", 20 },
+        { 0x1409FB700, 0x14096e6e0, ( const uint8_t* )"\x48\x8b\xc4\x53\x48\x81\xec\xa0\x00\x00\x00\x0f\x29\x70\xe8\x48\x8d\x50\x88\xf3", 20 },
         // 013 - set_towed - marca carreta rebocada
-        { 0x140642080, 0x1406420b0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x81\xec\x80", 20 },
+        { 0x140642080, 0x1406423f0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x81\xec\x80", 20 },
         // 014 - rebuild_lines - reconstrói linhas
-        { 0x1408663F0, 0x140866440, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x40\x48\x8b\xfa\x48\x8b", 20 },
+        { 0x1408663F0, 0x140866bf0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x40\x48\x8b\xfa\x48\x8b", 20 },
         // 015 - notify_decoupled - aviso de desengate
-        { 0x1408633D0, 0x140863420, ( const uint8_t* )"\x48\x83\xec\x48\x80\xb9\x5e\x0e\x00\x00\x00\x0f\x84\xc5\x00\x00\x00\x4c\x8b\x05", 20 },
+        { 0x1408633D0, 0x140863bd0, ( const uint8_t* )"\x48\x83\xec\x48\x80\xb9\x5e\x0e\x00\x00\x00\x0f\x84\xc5\x00\x00\x00\x4c\x8b\x05", 20 },
         // 016 - pre_detach - solta a junta no cavalo
-        { 0x140864160, 0x1408641b0, ( const uint8_t* )"\x48\x85\xd2\x0f\x84\x9e\x00\x00\x00\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20\x48", 20 },
+        { 0x140864160, 0x140864960, ( const uint8_t* )"\x48\x85\xd2\x0f\x84\x9e\x00\x00\x00\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x20\x48", 20 },
         // 017 - pair/unpair de conectores
-        { 0x1408771A0, 0x140865600, ( const uint8_t* )"\x48\x89\x4c\x24\x08\x55\x53\x41\x55\x41\x56\x48\x8d\xac\x24\x78\xfe\xff\xff\x48", 20 },
+        { 0x1408771A0, 0x140865db0, ( const uint8_t* )"\x48\x89\x4c\x24\x08\x55\x53\x41\x55\x41\x56\x48\x8d\xac\x24\x78\xfe\xff\xff\x48", 20 },
         // 018 - animação do apoio (brace)
-        { 0x140636F50, 0x14062bbe0, ( const uint8_t* )"\x40\x55\x41\x56\x41\x57\x48\x83\xec\x30\x4c\x8d\xb9\x30\x12\x00\x00\xf3\x0f\x11", 20 },
+        { 0x140636F50, 0x14062bf20, ( const uint8_t* )"\x40\x55\x41\x56\x41\x57\x48\x83\xec\x30\x4c\x8d\xb9\x30\x12\x00\x00\xf3\x0f\x11", 20 },
         // 019 - setter da máscara de luz
-        { 0x1409DB4B0, 0x14094c9d0, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x44\x0f\xb6\xc2\x48\x8b\xd9\x38\x91\xa0\x02\x00\x00\x74", 20 },
+        { 0x1409DB4B0, 0x14094d170, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x44\x0f\xb6\xc2\x48\x8b\xd9\x38\x91\xa0\x02\x00\x00\x74", 20 },
         // 020 - propagador de luzes
-        { 0x140790DC0, 0x14077c3b0, ( const uint8_t* )"\x48\x8b\x81\x58\x10\x00\x00\x89\x91\xa0\x02\x00\x00\x48\x85\xc0\x74\x20\x0f\x1f", 20 },
+        { 0x140790DC0, 0x14077c6f0, ( const uint8_t* )"\x48\x8b\x81\x58\x10\x00\x00\x89\x91\xa0\x02\x00\x00\x48\x85\xc0\x74\x20\x0f\x1f", 20 },
         // 021 - execute_line do console
-        { 0x1401E7F80, 0x1401e7fc0, ( const uint8_t* )"\x48\x89\x4c\x24\x08\x55\x41\x54\x41\x55\x48\x8d\xac\x24\x00\xf4\xff\xff\x48\x81", 20 },
+        { 0x1401E7F80, 0x1401e81d0, ( const uint8_t* )"\x48\x89\x4c\x24\x08\x55\x41\x54\x41\x55\x48\x8d\xac\x24\x00\xf4\xff\xff\x48\x81", 20 },
         // 022 - geometria de mangueira (por frame)
-        { 0x1408653A0, 0x1408653f0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x60", 20 },
+        { 0x1408653A0, 0x140865ba0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x60", 20 },
         // 023 - gerenciador de tráfego (dado)
-        { 0x1436AF7C8, 0x143714F50, nullptr, 0 },
+        { 0x1436AF7C8, 0x143717168, nullptr, 0 },
         // 024 - estado do jogo (dado: 2 = no mundo)
-        { 0x143051820, 0x14273B008, nullptr, 0 },
+        { 0x143051820, 0x1432a5670, nullptr, 0 },
         // 025 - cvar g_trailer_cables_mode (dado)
-        { 0x142D485C0, 0x142DA9FA0, nullptr, 0 },
+        { 0x142D485C0, 0x142dabfa8, nullptr, 0 },
         // 026 - cvar de settle do engate (dado)
-        { 0x142D48200, 0x142DA9BE0, nullptr, 0 },
+        { 0x142D48200, 0x142dabbe0, nullptr, 0 },
         // 027 - bloco de parâmetros de evento (dado)
         { 0x142733198, 0x1427949E8, nullptr, 0 },
         // 028 - string "@@trailer_coupling@@"
-        { 0x14226E368, 0x1422bc6c8, ( const uint8_t* )"\x40\x40\x74\x72\x61\x69\x6c\x65\x72\x5f\x63\x6f\x75\x70\x6c\x69\x6e\x67\x40\x40\x00", 21 },
+        { 0x14226E368, 0x1422bebb0, ( const uint8_t* )"\x40\x40\x74\x72\x61\x69\x6c\x65\x72\x5f\x63\x6f\x75\x70\x6c\x69\x6e\x67\x40\x40\x00", 21 },
         // 029 - string "@@trailer_decoupling@@"
-        { 0x14226E4B0, 0x1422bc990, ( const uint8_t* )"\x40\x40\x74\x72\x61\x69\x6c\x65\x72\x5f\x64\x65\x63\x6f\x75\x70\x6c\x69\x6e\x67\x40\x40", 22 },
+        { 0x14226E4B0, 0x1422becb8, ( const uint8_t* )"\x40\x40\x74\x72\x61\x69\x6c\x65\x72\x5f\x64\x65\x63\x6f\x75\x70\x6c\x69\x6e\x67\x40\x40", 22 },
         // 240 - cam_set_target - setter real da âncora (vfunc 31)
-        { 0x14063C2D0, 0x140630d80, ( const uint8_t* )"\x4c\x8b\xc1\x48\x8b\x89\xf0\x03\x00\x00\x48\x85\xd2\x74\x18\x8b\x42\x08\xc1\xe8", 20 },
+        { 0x14063C2D0, 0x1406310c0, ( const uint8_t* )"\x4c\x8b\xc1\x48\x8b\x89\xf0\x03\x00\x00\x48\x85\xd2\x74\x18\x8b\x42\x08\xc1\xe8", 20 },
         // 241 - cam_update - update por frame da câmera 2 (vfunc 32)
-        { 0x140AC75A0, 0x140a41210, ( const uint8_t* )"\x48\x8b\xc4\x55\x53\x41\x57\x48\x8d\x6c\x24\x80\x48\x81\xec\x80\x01\x00\x00\x0f", 20 },
+        { 0x140AC75A0, 0x140a419b0, ( const uint8_t* )"\x48\x8b\xc4\x55\x53\x41\x57\x48\x8d\x6c\x24\x80\x48\x81\xec\x80\x01\x00\x00\x0f", 20 },
         // 242 - combo_length - comprimento do comboio (anda cadeia slave)
-        { 0x140789AB0, 0x140775120, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x70\x48\x8b\x99\x58\x10\x00\x00\x48\x8b\xf9", 20 },
+        { 0x140789AB0, 0x140775460, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x57\x48\x83\xec\x70\x48\x8b\x99\x58\x10\x00\x00\x48\x8b\xf9", 20 },
         // 243 - posição de engate usada pelo combo_length
-        { 0x140789880, 0x140774ef0, ( const uint8_t* )"\x4c\x8b\xdc\x49\x89\x5b\x10\x49\x89\x73\x18\x57\x48\x81\xec\xb0\x00\x00\x00\x0f", 20 },
+        { 0x140789880, 0x140775230, ( const uint8_t* )"\x4c\x8b\xdc\x49\x89\x5b\x10\x49\x89\x73\x18\x57\x48\x81\xec\xb0\x00\x00\x00\x0f", 20 },
         // 244 - gerenciador de câmeras (dado)
-        { 0x1436AF830, 0x143714FB8, nullptr, 0 },
+        { 0x1436AF830, 0x1437171d8, nullptr, 0 },
         // 245 - vtable da câmera 2 vehicle_behind_rotation_camera (dado)
-        { 0x1423126F0, 0x142355138, nullptr, 0 },
+        { 0x1423126F0, 0x142357540, nullptr, 0 },
         // 246 - despachante de desengate nativo
-        { 0x1405DD410, 0x1405dbd20, ( const uint8_t* )"\x48\x89\x6c\x24\x18\x48\x89\x74\x24\x20\x57\x48\x81\xec\xa0\x00\x00\x00\x41\x0f", 20 },
+        { 0x1405DD410, 0x1405dc060, ( const uint8_t* )"\x48\x89\x6c\x24\x18\x48\x89\x74\x24\x20\x57\x48\x81\xec\xa0\x00\x00\x00\x41\x0f", 20 },
         // 247 - correção de flags do ator (anda cadeia, eixo levantado)
-        { 0x1405DCBC0, 0x1405db4d0, ( const uint8_t* )"\x48\x8b\x91\xc8\x00\x00\x00\x45\x32\xc0\x48\x85\xd2\x74\x2c\x4c\x8b\x8a\xc8\x06", 20 },
+        { 0x1405DCBC0, 0x1405db810, ( const uint8_t* )"\x48\x8b\x91\xc8\x00\x00\x00\x45\x32\xc0\x48\x85\xd2\x74\x2c\x4c\x8b\x8a\xc8\x06", 20 },
         // 248 - teleporte do ator (hook: bloqueia com carreta solta)
-        { 0x1405DE1E0, 0x1405dcaf0, ( const uint8_t* )"\x44\x88\x4c\x24\x20\x44\x88\x44\x24\x18\x55\x53\x41\x54\x41\x55\x41\x56\x48\x8d", 20 },
+        { 0x1405DE1E0, 0x1405dce30, ( const uint8_t* )"\x44\x88\x4c\x24\x20\x44\x88\x44\x24\x18\x55\x53\x41\x54\x41\x55\x41\x56\x48\x8d", 20 },
         // 249 - teleporte por carreta
-        { 0x140786320, 0x1407864d0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20", 20 },
+        { 0x140786320, 0x140786810, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20", 20 },
         // 250 - trailer_state_apply - reaplica estado salvo no load
-        { 0x1405E14D1, 0x1405dfe20, ( const uint8_t* )"\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20\x55\x48\x8d\x6c\x24\xa9\x48\x81\xec\x90", 20 },
+        { 0x1405E14D1, 0x1405e0160, ( const uint8_t* )"\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20\x55\x48\x8d\x6c\x24\xa9\x48\x81\xec\x90", 20 },
         // 251 - fábrica de registro de carreta estacionada
-        { 0x1407B69E0, 0x14070a160, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x18\x57\x48\x83\xec\x20\x48\x8b\x35\x9a\xae", 20 },
+        { 0x1407B69E0, 0x1407dfce0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x18\x57\x48\x83\xec\x20\x48\x8b\x35\xd2\x74", 20 },
         // 252 - gerenciador de registros estacionados (dado) - o real, onde a
         // fabrica insere (FALHAS: o 0x...FB0 e o gerenciador de trafego, vazio)
-        { 0x1436AF828, 0x143715010, nullptr, 0 },
+        { 0x1436AF828, 0x1437172e0, nullptr, 0 },
         // 253 - purecall do CRT - alvo do crash tracer
-        { 0x141D23610, 0x141d57200, ( const uint8_t* )"\x48\x83\xec\x28\x48\x8b\x05\xed\xf1\x33\x01\x48\x85\xc0\x74\x06\xff\x15\xa2\xc6", 20 },
+        { 0x141D23610, 0x141d58a90, ( const uint8_t* )"\x48\x83\xec\x28\x48\x8b\x05\xfd\xfa\x33\x01\x48\x85\xc0\x74\x06\xff\x15\x12\xce", 20 },
         // 254 - RIP da leitura de curva de navegação (emula xmm5=0)
-        { 0x141BEA1C5, 0x141a95a0b, ( const uint8_t* )"\xf3\x0f\x10\x2c\x8f\xf3\x0f\x10\x74\x8f\x08\x41\x0f\xb6\x04\x00\xf3\x0f\x59\xdd", 20 },
+        { 0x141BEA1C5, 0x141a9729b, ( const uint8_t* )"\xf3\x0f\x10\x2c\x8f\xf3\x0f\x10\x74\x8f\x08\x41\x0f\xb6\x04\x00\xf3\x0f\x59\xdd", 20 },
         // 255 - retorno do broadcast de freio real (+0x180)
-        { 0x14064B7EF, 0x1406403af, ( const uint8_t* )"\x48\x8b\x8b\x80\x15\x00\x00\x0f\xb6\x93\x64\x07\x00\x00\x48\x8b\x01\xff\x90\x88", 20 },
+        { 0x14064B7EF, 0x1406406ef, ( const uint8_t* )"\x48\x8b\x8b\x80\x15\x00\x00\x0f\xb6\x93\x64\x07\x00\x00\x48\x8b\x01\xff\x90\x88", 20 },
         // 256 - retorno do broadcast de freio forçado (+0x188)
-        { 0x14064B806, 0x1406403c6, ( const uint8_t* )"\x0f\x28\x7c\x24\x50\x44\x0f\x28\x44\x24\x40\x48\x83\xc4\x70\x5b\xc3\xcc\xcc\xcc", 20 },
+        { 0x14064B806, 0x140640706, ( const uint8_t* )"\x0f\x28\x7c\x24\x50\x44\x0f\x28\x44\x24\x40\x48\x83\xc4\x70\x5b\xc3\xcc\xcc\xcc", 20 },
         // 257 - cvar g_traffic (dado - candidato, sem nome confirmado)
-        { 0x142D45500, 0x142DA6EE0, nullptr, 0 },
+        { 0x142D45500, 0x142da8da8, nullptr, 0 },
         // 266 - phys_link - link físico (recusa ciclo)
-        { 0x140919680, 0x1412be360, ( const uint8_t* )"\x48\x89\x5c\x24\x10\x57\x48\x83\xec\x40\x48\x8b\xfa\x48\x8b\xd9\x48\x85\xd2\x74", 20 },
+        { 0x140919680, 0x1412bfba0, ( const uint8_t* )"\x48\x89\x5c\x24\x10\x57\x48\x83\xec\x40\x48\x8b\xfa\x48\x8b\xd9\x48\x85\xd2\x74", 20 },
         // 267 - joint_walk - caminhada de juntas (auto-recursiva)
-        { 0x1409555F0, 0x1412bf010, ( const uint8_t* )"\x48\x8b\xc4\x57\x48\x81\xec\xe0\x00\x00\x00\x48\x89\x58\x08\x48\x8b\xf9\x48\x89\x70", 20 },
+        { 0x1409555F0, 0x1412c0850, ( const uint8_t* )"\x48\x8b\xc4\x57\x48\x81\xec\xe0\x00\x00\x00\x48\x89\x58\x08\x48\x8b\xf9\x48\x89\x70", 20 },
         // 269 - lane_obstacle_insert - inserção ordenada de obstáculo
-        { 0x14094DFC0, 0x1412b7dd0, ( const uint8_t* )"\x48\x89\x5c\x24\x20\x56\x48\x83\xec\x60\x8b\x41\x10\x48\x8b\xd9\xc1\xe8\x15\x24", 20 },
+        { 0x14094DFC0, 0x1412b9610, ( const uint8_t* )"\x48\x89\x5c\x24\x20\x56\x48\x83\xec\x60\x8b\x41\x10\x48\x8b\xd9\xc1\xe8\x15\x24", 20 },
         // 270 - lane_obstacle_resolve - resolve handle -> elemento (toda consulta ordenada passa aqui)
-        { 0x14096AAB0, 0x14096aab0, ( const uint8_t* )"\x48\x83\xec\x48\x8b\x51\x14\x48\x8b\x49\x08\xff\xca\x48\x3b\x51\x10\x73", 17 },
+        { 0x14096AAB0, 0x14096b250, ( const uint8_t* )"\x48\x83\xec\x48\x8b\x51\x14\x48\x8b\x49\x08\xff\xca\x48\x3b\x51\x10\x73", 17 },
         // 271 - lane_obstacle_scan - varredura linear de obstáculos do nó
-        { 0x1412B85A0, 0x1412b85a0, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x18\x55\x57\x41\x56\x48\x8d\x68\xb8", 18 },
+        { 0x1412B85A0, 0x1412b9de0, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x18\x55\x57\x41\x56\x48\x8d\x68\xb8", 18 },
         // 272 - chain_accum - somador recursivo da corrente física (+0x68)
-        { 0x141248750, 0x141248750, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x48\x8b\xd9\x48\x8b\x49\x68\x48\x85\xc9\x75\x0b\xf3\x0f", 20 },
+        { 0x141248750, 0x141249f90, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x48\x8b\xd9\x48\x8b\x49\x68\x48\x85\xc9\x75\x0b\xf3\x0f", 20 },
         // 273 - lane_obstacle_sort - reordena a lista de obstáculos por posição
-        { 0x1412B7A20, 0x1412b7a20, ( const uint8_t* )"\x40\x53\x56\x48\x83\xec\x68\x8b\x41\x10\x48\x8b\xda\x0f\x29\x74\x24\x50\x48\x8b", 20 },
+        { 0x1412B7A20, 0x1412b9260, ( const uint8_t* )"\x40\x53\x56\x48\x83\xec\x68\x8b\x41\x10\x48\x8b\xda\x0f\x29\x74\x24\x50\x48\x8b", 20 },
         // 285 - lane_obstacle_query - consulta do obstáculo mais próximo (lia dono sem checar nulo)
-        { 0x1412B8AC0, 0x1412b8ac0, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x18\x55\x57\x41\x56\x48\x8d\x68\xa8", 18 },
+        { 0x1412B8AC0, 0x1412ba300, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x18\x55\x57\x41\x56\x48\x8d\x68\xa8", 18 },
         // 286 - chain_maint - mantenedor por-nó: re-deriva +0x68 do owner e chama joint_walk
-        { 0x1412B9AC0, 0x1412b9ac0, ( const uint8_t* )"\x48\x8b\xc4\x53\x55\x57\x48\x81\xec\xa0\x00\x00\x00\x81\xa1\x44\x02\x00\x00\x37", 20 },
+        { 0x1412B9AC0, 0x1412bb300, ( const uint8_t* )"\x48\x8b\xc4\x53\x55\x57\x48\x81\xec\xa0\x00\x00\x00\x81\xa1\x44\x02\x00\x00\x37", 20 },
+        // 287 - sec_occupants - rebuild da tabela de elementos da seção (itera o registro de tipos)
+        { 0x14153E870, 0x1415400b0, ( const uint8_t* )"\x48\x89\x5c\x24\x18\x55\x56\x57\x41\x56\x41\x57\x48\x83\xec\x20\x48\x8b\x42\x08", 20 },
+        // 288 - sec_kind_resolve - resolve tipo -> registro de elementos
+        { 0x1401E7600, 0x1401e7810, ( const uint8_t* )"\x48\x83\xec\x48\x48\x3b\x15\xbd\x4a\x5b\x02\x73\x13\x48\x69\xc2\x28\x01\x00\x00", 20 },
+        // 289 - registro de elementos default (dado: usado quando o tipo é 0xFFFF)
+        { 0x1427BB558, 0x14279d558, nullptr, 0 },
     };
 
     // 030 - confere o endereço fixo contra a assinatura (cache por chamada)
@@ -204,13 +216,34 @@ namespace br_carretas
         return verdict == 1;
     }
 
+    struct vq_entry { uintptr_t base; uintptr_t end; uint32_t tick; uint8_t ok; };
+    inline thread_local vq_entry vq_cache[ 64 ] = {};
+
+    // invalida o cache de legibilidade (o jogo pode ter desmapeado memoria)
+    inline void vq_flush()
+    {
+        memset( vq_cache, 0, sizeof( vq_cache ) );
+    }
+
     // 032 - ponteiro é legível e comprometido
     inline bool readable_ptr( const void* p )
     {
         if ( p == nullptr ) return false;
+        const auto addr = reinterpret_cast< uintptr_t >( p );
+        vq_entry& e = vq_cache[ ( static_cast< uint32_t >( addr >> 12 ) * 2654435761u ) >> 26 ];
+        const uint32_t now = GetTickCount();
+        if ( addr >= e.base && addr < e.end && now - e.tick < ( e.ok != 0 ? 1500u : 200u ) )
+        {
+            return e.ok != 0;
+        }
         MEMORY_BASIC_INFORMATION mbi{};
-        return VirtualQuery( p, &mbi, sizeof( mbi ) ) != 0 && mbi.State == MEM_COMMIT &&
+        const bool ok = VirtualQuery( p, &mbi, sizeof( mbi ) ) != 0 && mbi.State == MEM_COMMIT &&
             ( mbi.Protect & ( PAGE_NOACCESS | PAGE_GUARD ) ) == 0;
+        e.base = ok ? reinterpret_cast< uintptr_t >( mbi.BaseAddress ) : ( addr & ~static_cast< uintptr_t >( 0xFFF ) );
+        e.end = e.base + ( ok ? mbi.RegionSize : 0x1000 );
+        e.tick = now;
+        e.ok = ok ? 1 : 0;
+        return ok;
     }
 
     // 033 - quantos bytes legíveis seguem o ponteiro
@@ -241,8 +274,13 @@ namespace br_carretas
     inline bool plausible_object( const void* p )
     {
         if ( !readable_ptr( p ) ) return false;
-        const auto vtbl = *reinterpret_cast< const uint64_t* >( p );
-        return vtbl >= exe_base() && vtbl < exe_base() + 0x4000000;
+        __try
+        {
+            const auto vtbl = *reinterpret_cast< const uint64_t* >( p );
+            return vtbl >= exe_base() && vtbl < exe_base() + 0x4000000;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return false;
     }
 
     // 035 - o slot da vtable aponta pra código do exe
@@ -273,7 +311,13 @@ namespace br_carretas
     // 038 - junta física da carreta (+0xFE0)
     inline void* joint( void* trailer )
     {
-        return prism::offsets::field< void* >( trailer, prism::offsets::trailer_physics_joint );
+        void* out = nullptr;
+        __try
+        {
+            out = prism::offsets::field< void* >( trailer, prism::offsets::trailer_physics_joint );
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return out;
     }
 
     // 270 - escreve o link slave só se a cadeia resultante não fechar ciclo
@@ -332,11 +376,11 @@ namespace br_carretas
     inline std::shared_ptr< CFunctionHook > lane_obstacle_scan_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > lane_obstacle_query_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > lane_obstacle_sort_hook = nullptr;
+    inline std::shared_ptr< CFunctionHook > sec_occupants_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > combo_length_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > cam_set_target_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > cam_update_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > lamp_mask_hook = nullptr;
-    inline std::shared_ptr< CFunctionHook > lamp_propagate_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trailer_dtor_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > set_lines_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > apply_cables_hook = nullptr;
@@ -373,6 +417,13 @@ namespace br_carretas
     }
 
     inline std::atomic< bool > lane_guard_on{ false };
+    inline std::atomic< uint32_t > sec_prune_until{ 0 };
+
+    // a poda do registro de seção só vive 2s por evento de atrelar/desatrelar
+    inline void arm_sec_prune()
+    {
+        sec_prune_until.store( GetTickCount() + 2000, std::memory_order_release );
+    }
 
     inline uint64_t pp_count = 0, pp_gap_tsc = 0, pp_in_tsc = 0;
     extern uint32_t lane_prune_frames;
@@ -383,6 +434,7 @@ namespace br_carretas
         if ( !settings::g_settings.cargo_restore ) return;
         lane_guard_on.store( true, std::memory_order_release );
         lane_prune_frames = 1;
+        arm_sec_prune();
     }
 
     // 042 - marca a carreta como desatrelada
@@ -436,6 +488,12 @@ namespace br_carretas
     inline void* pending_orphans[ max_trailers ] = {};
     inline uint64_t orphan_sig[ max_trailers ][ 2 ] = {};
     inline uint32_t orphan_delay = 0;
+
+    // foto da cadeia engatada no reset - o reload do jogo devolve so cavalo+T0
+    // e os elos T1+ voltam soltos; a assinatura confirma que o objeto nao foi reciclado
+    inline void* reload_chain[ max_trailers ] = {};
+    inline uint64_t reload_sig[ max_trailers ][ 2 ] = {};
+    inline uint32_t reload_frames = 0;
 
     alignas( 64 ) inline uint64_t lane_insert_calls = 0;
     alignas( 64 ) inline uint64_t combo_len_calls = 0;

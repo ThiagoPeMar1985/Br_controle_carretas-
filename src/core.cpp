@@ -1,10 +1,18 @@
 ﻿#include "core.hpp"
 
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 #include <MinHook.h>
 #include <eurotrucks2/scssdk_eut2.h>
+#include <scssdk_telemetry_event.h>
 
 #include "consts.hpp"
 
@@ -22,35 +30,103 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler( HWND, UINT, WPARAM
 
 namespace br_carretas
 {
+    std::mutex br_imgui_mtx;
+
+    namespace
+    {
+        // diag_log só enfileira - o worker grava em disco fora da thread do jogo
+        struct br_log_slot { std::atomic< uint32_t > ready{ 0 }; char text[ 768 ]; };
+        br_log_slot br_logq[ 256 ];
+        std::atomic< uint32_t > br_log_head{ 0 };
+
+        std::atomic< bool > br_worker_run{ false };
+        std::atomic< bool > br_want_frame{ false };
+        std::atomic< ImDrawData* > br_ready_draw{ nullptr };
+        std::thread br_worker_th;
+        std::mutex br_cv_mtx;
+        std::condition_variable br_cv;
+
+        // update() roda pelo frame_end da telemetria - dispara em qualquer API grafica; false = fallback no render (DX11)
+        bool telemetry_drives_update = false;
+
+        void telemetry_frame_end( const scs_event_t, const void* const, const scs_context_t )
+        {
+            try
+            {
+                if ( CCore::g_instance != nullptr ) CCore::g_instance->tick();
+            }
+            catch ( ... ) {}
+        }
+
+        // worker do plugin: grava o log em disco e monta o frame da interface longe da thread do jogo
+        void br_worker_main()
+        {
+            char path[ MAX_PATH ];
+            const char* profile = getenv( "USERPROFILE" );
+            snprintf( path, sizeof( path ),
+                "%s\\Documents\\Euro Truck Simulator 2\\br_carretas_debug.log",
+                profile != nullptr ? profile : "." );
+            FILE* f = fopen( path, "w" );
+
+            uint32_t tail = 0;
+            uint32_t writes = 0;
+            const auto drain = [&]()
+            {
+                bool wrote = false;
+                for ( ; tail != br_log_head.load(); ++tail )
+                {
+                    br_log_slot& s = br_logq[ tail & 255 ];
+                    if ( s.ready.load() == 0 ) continue;
+                    if ( f != nullptr )
+                    {
+                        fputs( s.text, f );
+                        wrote = true;
+                        if ( ++writes >= 256 )
+                        {
+                            writes = 0;
+                            fflush( f );
+                            if ( GetFileAttributesA( path ) == INVALID_FILE_ATTRIBUTES )
+                            {
+                                fclose( f );
+                                f = fopen( path, "w" );
+                            }
+                        }
+                    }
+                    s.ready.store( 0 );
+                }
+                if ( wrote ) fflush( f );
+            };
+
+            while ( br_worker_run.load() )
+            {
+                drain();
+                if ( br_want_frame.exchange( false ) && imgui_initialized &&
+                     CCore::g_instance != nullptr )
+                {
+                    try { CCore::g_instance->build_ui_frame(); }
+                    catch ( ... ) { br_ready_draw.store( nullptr ); }
+                }
+                std::unique_lock< std::mutex > lk( br_cv_mtx );
+                br_cv.wait_for( lk, std::chrono::milliseconds( 10 ) );
+            }
+            drain();
+            if ( f != nullptr ) fclose( f );
+        }
+    }
+
     void diag_log( const std::string& msg )
     {
         if ( !settings::g_settings.debug_logs ) return;
-        static FILE* f = nullptr;
-        static std::string path;
-        static uint32_t calls = 0;
-        if ( path.empty() )
-        {
-            const char* profile = getenv( "USERPROFILE" );
-            path = std::string( profile != nullptr ? profile : "." ) +
-                "\\Documents\\Euro Truck Simulator 2\\br_carretas_debug.log";
-        }
-        if ( f == nullptr )
-        {
-            f = fopen( path.c_str(), "w" );
-            if ( f == nullptr ) return;
-        }
-        if ( ( ++calls & 0xFF ) == 0 &&
-             GetFileAttributesA( path.c_str() ) == INVALID_FILE_ATTRIBUTES )
-        {
-            fclose( f );
-            f = fopen( path.c_str(), "w" );
-            if ( f == nullptr ) return;
-        }
         SYSTEMTIME st;
         GetLocalTime( &st );
-        fprintf( f, "%02d:%02d:%02d.%03d %s\n",
+        char line[ 768 ];
+        const int n = snprintf( line, sizeof( line ), "%02d:%02d:%02d.%03d %s\n",
             st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, msg.c_str() );
-        fflush( f );
+        if ( n <= 0 ) return;
+        br_log_slot& s = br_logq[ br_log_head.fetch_add( 1 ) & 255 ];
+        s.ready.store( 0 );
+        memcpy( s.text, line, static_cast< size_t >( n ) + 1 );
+        s.ready.store( 1 );
     }
 
     CCore* CCore::g_instance = nullptr;
@@ -134,17 +210,41 @@ namespace br_carretas
             this->info( "trailer control module initialized" );
         }
 
+        if ( init_params_->register_for_event != nullptr &&
+             init_params_->register_for_event( SCS_TELEMETRY_EVENT_frame_end, &telemetry_frame_end, nullptr ) == SCS_RESULT_ok )
+        {
+            telemetry_drives_update = true;
+            this->info( "update driven by telemetry frame_end" );
+        }
+        else
+        {
+            this->warning( "telemetry frame_end indisponivel - update segue no render" );
+        }
+
         // hooks status stays registered for support, hidden by default - the
         // main window carries everything the user needs
         const auto hooks_window = this->window_manager_->register_window( std::make_shared< CHooksWindow >() );
         hooks_window->init();
         hooks_window->hide();
 
+        br_worker_run.store( true );
+        br_worker_th = std::thread( br_worker_main );
+
         return true;
     }
 
     void CCore::destroy()
     {
+        if ( br_worker_run.exchange( false ) )
+        {
+            br_cv.notify_all();
+            if ( br_worker_th.joinable() ) br_worker_th.join();
+        }
+        if ( telemetry_drives_update && init_params_->unregister_from_event != nullptr )
+        {
+            init_params_->unregister_from_event( SCS_TELEMETRY_EVENT_frame_end );
+            telemetry_drives_update = false;
+        }
         delete this->dx11_hook;
         delete this->di8_hook;
         delete this->hooks_manager_;
@@ -153,6 +253,8 @@ namespace br_carretas
 
     bool CCore::on_mouse_input( LPDIDEVICEOBJECTDATA rgdod )
     {
+        try
+        {
         if ( rgdod->dwOfs == DIMOFS_Z && !this->disable_in_game_mouse )
         {
             this->in_game_wheel_delta += static_cast< int >( rgdod->dwData );
@@ -160,6 +262,7 @@ namespace br_carretas
 
         if ( !this->disable_in_game_mouse ) return false;
 
+        std::lock_guard< std::mutex > lk( br_imgui_mtx );
         auto& io = ImGui::GetIO();
         if ( rgdod->dwOfs == DIMOFS_X )
         {
@@ -171,21 +274,54 @@ namespace br_carretas
         }
 
         return true;
+        }
+        catch ( ... ) {}
+        return false;
+    }
+
+    void CCore::tick()
+    {
+        if ( this->trailer_manipulation_ != nullptr )
+        {
+            this->trailer_manipulation_->update();
+        }
     }
 
     bool CCore::render()
+    {
+        try
+        {
+            if ( !telemetry_drives_update )
+            {
+                this->tick();
+            }
+            if ( br_worker_run.load() )
+            {
+                br_want_frame.store( true );
+                br_cv.notify_one();
+            }
+            else
+            {
+                this->build_ui_frame();
+            }
+            std::lock_guard< std::mutex > lk( br_imgui_mtx );
+            if ( ImDrawData* dd = br_ready_draw.load() )
+            {
+                ImGui_ImplDX11_RenderDrawData( dd );
+            }
+        }
+        catch ( ... ) {}
+        return true;
+    }
+
+    void CCore::build_ui_frame_inner()
     {
         hk_timer hk_t{ HK_REND };
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
 
-        if ( this->trailer_manipulation_ != nullptr )
-        {
-            this->trailer_manipulation_->update();
-        }
-
-        if ( this->render_ui )
+        if ( this->render_ui && this->window_manager_ != nullptr )
         {
 #ifdef _DEBUG
             bool s = true;
@@ -195,27 +331,43 @@ namespace br_carretas
         }
         ImGui::EndFrame();
         ImGui::Render();
-        ImGui_ImplDX11_RenderDrawData( ImGui::GetDrawData() );
-        return true;
+        br_ready_draw.store( ImGui::GetDrawData() );
+    }
+
+    void CCore::build_ui_frame()
+    {
+        bool faulted = false;
+        br_imgui_mtx.lock();
+        __try { this->build_ui_frame_inner(); }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { faulted = true; }
+        br_imgui_mtx.unlock();
+        if ( faulted )
+        {
+            br_ready_draw.store( nullptr );
+            this->warning( "ui frame build faulted - frame skipped" );
+        }
     }
 
     void CCore::toggle_input_hook()
     {
         this->disable_in_game_mouse = !this->disable_in_game_mouse;
-        auto& io = ImGui::GetIO();
-        if ( this->disable_in_game_mouse )
         {
-            // release the cursor at the center of the screen, then leave it free
-            io.MousePos.x = io.DisplaySize.x * 0.5f;
-            io.MousePos.y = io.DisplaySize.y * 0.5f;
-        }
-        else
-        {
-            last_mouse_pos_x_ = io.MousePos.x;
-            last_mouse_pos_y_ = io.MousePos.y;
-        }
+            std::lock_guard< std::mutex > lk( br_imgui_mtx );
+            auto& io = ImGui::GetIO();
+            if ( this->disable_in_game_mouse )
+            {
+                // release the cursor at the center of the screen, then leave it free
+                io.MousePos.x = io.DisplaySize.x * 0.5f;
+                io.MousePos.y = io.DisplaySize.y * 0.5f;
+            }
+            else
+            {
+                last_mouse_pos_x_ = io.MousePos.x;
+                last_mouse_pos_y_ = io.MousePos.y;
+            }
 
-        io.MouseDrawCursor = this->disable_in_game_mouse;
+            io.MouseDrawCursor = this->disable_in_game_mouse;
+        }
 
         this->debug( "Mouse hook is now {}", this->disable_in_game_mouse ? "active" : "disabled" );
     }
@@ -223,8 +375,10 @@ namespace br_carretas
     void CCore::toggle_ui()
     {
         this->render_ui = !this->render_ui;
+        this->info( "ui toggle: render_ui={}", this->render_ui );
         // opening the window also frees the cursor - one keypress for both,
         // instead of open-then-release
+        std::lock_guard< std::mutex > lk( br_imgui_mtx );
         auto& io = ImGui::GetIO();
         if ( this->render_ui && !this->disable_in_game_mouse )
         {
@@ -245,6 +399,8 @@ namespace br_carretas
 
     bool CCore::on_wnd_proc( HWND hwnd, UINT umsg, WPARAM wparam, LPARAM lparam )
     {
+        try
+        {
         if ( umsg == WM_KEYDOWN || umsg == WM_SYSKEYDOWN )
         {
             const auto vk = static_cast< UINT >( wparam );
@@ -279,10 +435,14 @@ namespace br_carretas
             }
         }
 
-        if ( ImGui_ImplWin32_WndProcHandler( hwnd, umsg, wparam, lparam ) )
+        bool imgui_handled = false;
         {
-            return true;
+            std::lock_guard< std::mutex > lk( br_imgui_mtx );
+            imgui_handled = ImGui_ImplWin32_WndProcHandler( hwnd, umsg, wparam, lparam );
         }
+        return imgui_handled;
+        }
+        catch ( ... ) {}
         return false;
     }
 

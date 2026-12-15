@@ -213,11 +213,11 @@ namespace br_carretas
         truck_brake_broadcast_ret = validated_va( 0x14064B7EF );
         truck_forced_broadcast_ret = validated_va( 0x14064B806 );
         const auto brake_chain_setter_address = memory::get_address_for_pattern(
-            "f3 0f 11 89 60 07 00 00 48 8b 89 88 10 00 00" );
+            "f3 0f 11 89 60 07 00 00 48 8b 89 58 10 00 00" );
         const auto brake_setter_address = memory::get_address_for_pattern(
             "f3 0f 11 89 60 07 00 00 c3" );
         const auto forced_chain_setter_address = memory::get_address_for_pattern(
-            "88 91 64 07 00 00 48 8b 89 88 10 00 00" );
+            "88 91 64 07 00 00 48 8b 89 58 10 00 00" );
         const auto forced_setter_address = memory::get_address_for_pattern(
             "88 91 64 07 00 00 c3" );
         if ( brake_chain_setter_address != 0 )

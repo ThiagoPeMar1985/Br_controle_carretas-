@@ -1,0 +1,319 @@
+{
+  "exe": "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\bin\\win_x64\\eurotrucks2.exe",
+  "pe_timestamp": 1794571567,
+  "gerado_em": "2026-12-10 16:15:08",
+  "sentinelas": {
+    "1": {
+      "va": 5370622336,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "2": {
+      "va": 5370685472,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "3": {
+      "va": 5374850352,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "4": {
+      "va": 5375143776,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "5": {
+      "va": 5375144048,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "6": {
+      "va": 5375174224,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "7": {
+      "va": 5375188256,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "8": {
+      "va": 5376526096,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "9": {
+      "va": 5376529040,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "10": {
+      "va": 5377503920,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "11": {
+      "va": 5377512832,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "12": {
+      "va": 5378596672,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "13": {
+      "va": 5375271088,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "14": {
+      "va": 5377516608,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "15": {
+      "va": 5377504288,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "16": {
+      "va": 5377507760,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "17": {
+      "va": 5377512960,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "18": {
+      "va": 5375179744,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "19": {
+      "va": 5378460112,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "20": {
+      "va": 5376558000,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "21": {
+      "va": 5370707904,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "22": {
+      "va": 5377512432,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "23": {
+      "va": 5426466640,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "24": {
+      "va": 5409845256,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "25": {
+      "va": 5416591264,
+      "status": "ok",
+      "tipo": "dado"
+    },
+    "26": {
+      "va": 5416590304,
+      "status": "ok",
+      "refs": 12,
+      "tipo": "dado"
+    },
+    "27": {
+      "va": 5410212328,
+      "status": "ok",
+      "refs": 3613,
+      "tipo": "dado"
+    },
+    "28": {
+      "va": 5405132488,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "29": {
+      "va": 5405133200,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "240": {
+      "va": 5375200640,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "241": {
+      "va": 5379461648,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "242": {
+      "va": 5376528672,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "243": {
+      "va": 5376528112,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "244": {
+      "va": 5426466744,
+      "status": "ok",
+      "refs": 13,
+      "tipo": "dado"
+    },
+    "245": {
+      "va": 5405757752,
+      "status": "ok",
+      "tipo": "dado"
+    },
+    "246": {
+      "va": 5374852384,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "247": {
+      "va": 5374850256,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "248": {
+      "va": 5374855920,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "249": {
+      "va": 5376599248,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "250": {
+      "va": 5374869024,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "251": {
+      "va": 5376090464,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "252": {
+      "va": 5426466832,
+      "status": "ok",
+      "refs": 1038,
+      "tipo": "dado",
+      "candidatos": [
+        5426466736,
+        5426466832
+      ]
+    },
+    "253": {
+      "va": 5399474688,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "254": {
+      "va": 5396584971,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "255": {
+      "va": 5375263663,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "256": {
+      "va": 5375263686,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "257": {
+      "va": 5416578472,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "266": {
+      "va": 5388362592,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "267": {
+      "va": 5388365840,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "269": {
+      "va": 5388336592,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "270": {
+      "va": 5378583216,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "271": {
+      "va": 5388338592,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "272": {
+      "va": 5387880272,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "273": {
+      "va": 5388335648,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "285": {
+      "va": 5388339904,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "286": {
+      "va": 5388344000,
+      "status": "ok",
+      "tipo": "funcao"
+    }
+  },
+  "padroes": {
+    "addr": "0x1405bdec3",
+    "brake_chain_setter_address": "0x0",
+    "brake_setter_address": "0x140863890",
+    "forced_chain_setter_address": "0x0",
+    "forced_setter_address": "0x1408638a0",
+    "wheel_brake_address": "0x1408eb220",
+    "distribute_mass_address": "0x140857880",
+    "refresh_lift_address": "0x1405db4d0",
+    "crash_address": "0x140863fa0",
+    "connect_slave_address": "0x140775050",
+    "steering_address": "0x14084cc00"
+  },
+  "campos": {},
+  "objetos": {
+    "ator": "0x27476415868"
+  },
+  "trailer_vtables": [
+    "0x1422d4b58",
+    "0x1422f8c00",
+    "0x1423312a8"
+  ]
+}

@@ -288,9 +288,10 @@ license::info license::check( const char* key_text )
         out.st = status::invalid; report( "assinatura ECDSA nao confere" ); return out;
     }
 
-    // genuine key: expiry still running? (clock rollback also counts as out)
+    // genuine key: expiry still running? rollback >1 dia conta como fraude;
+    // correções normais de relógio (ntp, fuso) são toleradas
     const __time64_t now = _time64( nullptr );
-    if ( now < br_carretas::settings::g_settings.license_seen )
+    if ( static_cast< __time64_t >( br_carretas::settings::g_settings.license_seen ) - now > 86400 )
     {
         out.st = status::expired; report( "clock rollback detectado" ); return out;
     }

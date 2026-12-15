@@ -9,7 +9,7 @@ namespace br_carretas
     {
         HK_CAM, HK_COMBO, HK_HOSE, HK_LAMPM, HK_LAMPP, HK_CABL,
         HK_BSET, HK_FSET, HK_BCH, HK_FCH, HK_CSLV, HK_SAPP, HK_CRASH,
-        HK_LOCKW, HK_REND, HK_UPD, HK_COUNT
+        HK_LOCKW, HK_REND, HK_UPD, HK_SEC, HK_COUNT
     };
 
     // cada slot em sua propria linha de cache: sim e render escrevem juntos
@@ -18,7 +18,7 @@ namespace br_carretas
     inline const char* hk_names[ HK_COUNT ] =
         { "cam", "combo", "hose", "lampm", "lampp", "cabl",
           "bset", "fset", "bch", "fch", "cslv", "sapp", "crash",
-          "lockw", "rend", "upd" };
+          "lockw", "rend", "upd", "sec" };
 
     struct hk_timer
     {

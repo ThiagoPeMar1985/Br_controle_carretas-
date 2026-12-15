@@ -1,0 +1,366 @@
+{
+  "exe": "D:\\Steam\\steamapps\\common\\American Truck Simulator\\bin\\win_x64\\amtrucks.exe",
+  "pe_timestamp": 1794575186,
+  "gerado_em": "2026-12-10 16:05:04",
+  "sentinelas": {
+    "1": {
+      "va": 5370625616,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "2": {
+      "va": 5370688752,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "3": {
+      "va": 5374853744,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "4": {
+      "va": 5375147168,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "5": {
+      "va": 5375147440,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "6": {
+      "va": 5375177616,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "7": {
+      "va": 5375191648,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "8": {
+      "va": 5376529488,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "9": {
+      "va": 5376532432,
+      "status": "movido",
+      "fuzzy": 0.85,
+      "tipo": "funcao"
+    },
+    "10": {
+      "va": 5377507312,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "11": {
+      "va": 5377516224,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "12": {
+      "va": 5378600064,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "13": {
+      "va": 5375274480,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "14": {
+      "va": 5377520000,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "15": {
+      "va": 5377507680,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "16": {
+      "va": 5377511152,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "17": {
+      "va": 5377516352,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "18": {
+      "va": 5375183136,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "19": {
+      "va": 5378463504,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "20": {
+      "va": 5376561392,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "21": {
+      "va": 5370711184,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "22": {
+      "va": 5377515824,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "23": {
+      "va": 5426466640,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "24": {
+      "va": 5409845256,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "25": {
+      "va": 5416619272,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "26": {
+      "va": 5416590304,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "27": {
+      "va": 5410212328,
+      "status": "ok",
+      "refs": 1,
+      "tipo": "dado"
+    },
+    "28": {
+      "va": 5405137360,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "29": {
+      "va": 5405137792,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "240": {
+      "va": 5375204032,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "241": {
+      "va": 5379465040,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "242": {
+      "va": 5376532064,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "243": {
+      "va": 5376531504,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "244": {
+      "va": 5426466744,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "245": {
+      "va": 5405762728,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "246": {
+      "va": 5374855776,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "247": {
+      "va": 5374853648,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "248": {
+      "va": 5374859312,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "249": {
+      "va": 5376656352,
+      "status": "movido",
+      "fuzzy": 1.0,
+      "tipo": "funcao"
+    },
+    "250": {
+      "va": 5374872416,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "251": {
+      "va": 5376717792,
+      "status": "movido",
+      "fuzzy": 0.9,
+      "tipo": "funcao"
+    },
+    "252": {
+      "va": 5426494856,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "253": {
+      "va": 5399477632,
+      "status": "movido",
+      "fuzzy": 0.8,
+      "tipo": "funcao"
+    },
+    "254": {
+      "va": 5396587915,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "255": {
+      "va": 5375267055,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "256": {
+      "va": 5375267078,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "257": {
+      "va": 5416606472,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "266": {
+      "va": 5388365536,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "267": {
+      "va": 5388368784,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "269": {
+      "va": 5388339536,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "270": {
+      "va": 5378586608,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "271": {
+      "va": 5388341536,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "272": {
+      "va": 5387883216,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "273": {
+      "va": 5388338592,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "285": {
+      "va": 5388342848,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "286": {
+      "va": 5388346944,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    }
+  },
+  "padroes": {
+    "addr": "0x1405bec03",
+    "brake_chain_setter_address": "0x0",
+    "brake_setter_address": "0x1408645d0",
+    "forced_chain_setter_address": "0x0",
+    "forced_setter_address": "0x1408645e0",
+    "wheel_brake_address": "0x1408ebf60",
+    "distribute_mass_address": "0x1408585c0",
+    "refresh_lift_address": "0x1405dc210",
+    "crash_address": "0x140864ce0",
+    "connect_slave_address": "0x140775d90",
+    "steering_address": "0x14084d940"
+  },
+  "campos": {
+    "trailer_lift_controller": "0x48"
+  },
+  "objetos": {
+    "ator": "0x260982aef48",
+    "carreta": "0x2609d70e478",
+    "caminhao": "0x2612314b698",
+    "camera": "0x261367da7c8"
+  },
+  "trailer_vtables": [
+    "0x1422d5e88",
+    "0x1422f9f50",
+    "0x1423325d8"
+  ]
+}

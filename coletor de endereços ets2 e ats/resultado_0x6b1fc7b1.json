@@ -1,0 +1,377 @@
+{
+  "exe": "D:\\Steam\\steamapps\\common\\Euro Truck Simulator 2\\bin\\win_x64\\eurotrucks2.exe",
+  "pe_timestamp": 1797244849,
+  "gerado_em": "2026-12-15 09:02:27",
+  "sentinelas": {
+    "1": {
+      "va": 5370622336,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "2": {
+      "va": 5370685472,
+      "status": "ok",
+      "tipo": "funcao"
+    },
+    "3": {
+      "va": 5374851184,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "4": {
+      "va": 5375144608,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "5": {
+      "va": 5375144880,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "6": {
+      "va": 5375175056,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "7": {
+      "va": 5375189088,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "8": {
+      "va": 5376526928,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "9": {
+      "va": 5376529872,
+      "status": "movido",
+      "fuzzy": 0.85,
+      "tipo": "funcao"
+    },
+    "10": {
+      "va": 5377505888,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "11": {
+      "va": 5377514800,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "12": {
+      "va": 5378598624,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "13": {
+      "va": 5375271920,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "14": {
+      "va": 5377518576,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "15": {
+      "va": 5377506256,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "16": {
+      "va": 5377509728,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "17": {
+      "va": 5377514928,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "18": {
+      "va": 5375180576,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "19": {
+      "va": 5378462064,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "20": {
+      "va": 5376558832,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "21": {
+      "va": 5370708432,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "22": {
+      "va": 5377514400,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "23": {
+      "va": 5426475368,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "24": {
+      "va": 5421815408,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "25": {
+      "va": 5416599464,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "26": {
+      "va": 5416598496,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "27": {
+      "va": 5410212328,
+      "status": "suspeito",
+      "refs": 0,
+      "tipo": "dado"
+    },
+    "28": {
+      "va": 5405141936,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "29": {
+      "va": 5405142200,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "240": {
+      "va": 5375201472,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "241": {
+      "va": 5379463600,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "242": {
+      "va": 5376529504,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "243": {
+      "va": 5376528944,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "244": {
+      "va": 5426475480,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "245": {
+      "va": 5405766976,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "246": {
+      "va": 5374853216,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "247": {
+      "va": 5374851088,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "248": {
+      "va": 5374856752,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "249": {
+      "va": 5376600080,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "250": {
+      "va": 5374869856,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "251": {
+      "va": 5376965856,
+      "status": "movido",
+      "fuzzy": 0.9,
+      "tipo": "funcao"
+    },
+    "252": {
+      "va": 5426475744,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "253": {
+      "va": 5399480976,
+      "status": "movido",
+      "fuzzy": 0.8,
+      "tipo": "funcao"
+    },
+    "254": {
+      "va": 5396591259,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "255": {
+      "va": 5375264495,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "256": {
+      "va": 5375264518,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "257": {
+      "va": 5416586664,
+      "status": "movido",
+      "tipo": "dado"
+    },
+    "266": {
+      "va": 5388368800,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "267": {
+      "va": 5388372048,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "269": {
+      "va": 5388342800,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "270": {
+      "va": 5378585168,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "271": {
+      "va": 5388344800,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "272": {
+      "va": 5387886480,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "273": {
+      "va": 5388341856,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "285": {
+      "va": 5388346112,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "286": {
+      "va": 5388350208,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "287": {
+      "va": 5390991536,
+      "status": "movido",
+      "fuzzy": 0,
+      "tipo": "funcao"
+    },
+    "288": {
+      "va": 5370705936,
+      "status": "movido",
+      "fuzzy": 0.9,
+      "tipo": "funcao"
+    },
+    "289": {
+      "va": 5410248024,
+      "status": "movido",
+      "tipo": "dado"
+    }
+  },
+  "padroes": {
+    "addr": "0x1405be203",
+    "brake_chain_setter_address": "0x0",
+    "brake_setter_address": "0x140864040",
+    "forced_chain_setter_address": "0x0",
+    "forced_setter_address": "0x140864050",
+    "wheel_brake_address": "0x1408eb9e0",
+    "distribute_mass_address": "0x140858030",
+    "refresh_lift_address": "0x1405db810",
+    "crash_address": "0x140864750",
+    "connect_slave_address": "0x140775390",
+    "steering_address": "0x14084d3b0"
+  },
+  "campos": {
+    "trailer_lift_controller": "0x30"
+  },
+  "objetos": {
+    "ator": "0x24d22efd718",
+    "carreta": "0x24d2232b958",
+    "caminhao": "0x24d22394148",
+    "camera": "0x24d21ff2bf8"
+  },
+  "trailer_vtables": [
+    "0x1422d6d08",
+    "0x1422fada0",
+    "0x142333638"
+  ]
+}

@@ -589,7 +589,7 @@ namespace br_carretas
             ? ep->ContextRecord->Rip : 0;
         const auto base = reinterpret_cast< uint64_t >( GetModuleHandle( nullptr ) );
         CCore::g_instance->warning(
-            "parked record factory faulted (função 129) for c{} at exe+0x{:X} code=0x{:X}",
+            "parked record lookup faulted (função 129) for c{} at exe+0x{:X} code=0x{:X}",
             i, rip >= base ? rip - base : rip,
             ep != nullptr && ep->ExceptionRecord != nullptr
                 ? ep->ExceptionRecord->ExceptionCode : 0 );
@@ -1435,6 +1435,110 @@ namespace br_carretas
         }
     }
 
+    using sec_occupants_fn = void __fastcall( void* /*out*/, void* /*a2*/, void* /*subject*/,
+        void* /*holder*/, void* /*a5*/, void* /*a6*/ );
+
+    // 302 - arranca os elementos mortos de um registro de tipos (mesma poda da lane)
+    void sec_registry_prune( void* reg )
+    {
+        if ( !readable_ptr( reg ) ||
+             !readable_ptr( static_cast< uint8_t* >( reg ) + 0x18 ) ) return;
+        void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( reg ) + 8 );
+        auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( reg ) + 0x10 );
+        uint64_t n = ( arr != nullptr && cnt != nullptr ) ? *cnt : 0;
+        if ( arr == nullptr || n == 0 || n > 0x10000 ) return;
+        if ( !readable_ptr( arr ) ||
+             !readable_ptr( reinterpret_cast< uint8_t* >( arr ) + n * 8 - 1 ) )
+        {
+            *cnt = 0;
+            CCore::g_instance->info( "sec reg {:p}: vetor ilegivel - esvaziado", reg );
+            return;
+        }
+        for ( uint64_t i = 0; i < n; ++i )
+        {
+            void* el = arr[ i ];
+            bool dead = el == nullptr;
+            if ( !dead )
+            {
+                __try
+                {
+                    const auto* vt = *reinterpret_cast< const uint64_t* const* >( el );
+                    const uint64_t fn = vt != nullptr
+                        ? *reinterpret_cast< const uint64_t* >(
+                            reinterpret_cast< const uint8_t* >( vt ) + 0x60 ) : 0;
+                    dead = reinterpret_cast< uint64_t >( vt ) < exe_base() ||
+                        reinterpret_cast< uint64_t >( vt ) >= exe_base() + 0x4000000 ||
+                        fn < exe_base() || fn >= exe_base() + 0x2000000;
+                }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) { dead = true; }
+            }
+            if ( !dead ) continue;
+            CCore::g_instance->info( "sec reg {:p}: elemento morto {:p} removido (slot {})", reg, el, i );
+            std::memmove( arr + i, arr + i + 1, ( n - i - 1 ) * sizeof( void* ) );
+            arr[ n - 1 ] = nullptr;
+            *cnt = --n;
+            --i;
+        }
+    }
+
+    // 303 - replica a resolução de tipos da rebuild e poda os dois registros dela
+    void sec_occupants_prune( void* subject, void* holder )
+    {
+        if ( !readable_ptr( subject ) || !readable_ptr( holder ) ||
+             !readable_ptr( static_cast< uint8_t* >( subject ) + 0xD2 ) ||
+             !readable_ptr( static_cast< uint8_t* >( holder ) + 0x18 ) ) return;
+        void* sec = prism::offsets::field< void* >( holder, 0x10 );
+        if ( !readable_ptr( sec ) ||
+             !readable_ptr( static_cast< uint8_t* >( sec ) + 0x144 ) ) return;
+        const uint32_t ka = prism::offsets::field< uint16_t >( subject, 0xD0 );
+        const uint32_t kb = prism::offsets::field< uint16_t >( sec, 0x142 );
+        const uint32_t pair = ( ( kb != 0xFFFF ? kb : 0xFFFFu ) << 16 ) |
+            ( ka != 0xFFFF ? ka : 0xFFFFu );
+        if ( prism::offsets::field< uint32_t >( sec, 0x11C ) == pair ) return;
+        void* ra = ka != 0xFFFF && sec_kind_resolve != nullptr
+            ? sec_kind_resolve( ka ) : sec_reg_default;
+        void* rb = kb != 0xFFFF && sec_kind_resolve != nullptr
+            ? sec_kind_resolve( kb ) : sec_reg_default;
+        static DWORD last_log = 0;
+        if ( GetTickCount() - last_log >= 1000 )
+        {
+            last_log = GetTickCount();
+            const auto cnt_of = []( void* r ) -> uint64_t
+            {
+                uint64_t n = 0;
+                __try { n = *reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( r ) + 0x10 ); }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+                return n;
+            };
+            CCore::g_instance->info(
+                "sec rebuild dirty: subj={:p} ka=0x{:X} sec={:p} kb=0x{:X} regA={:p} nA={} regB={:p} nB={}",
+                subject, ka, sec, kb, ra, cnt_of( ra ), rb, cnt_of( rb ) );
+        }
+        sec_registry_prune( ra );
+        if ( rb != ra ) sec_registry_prune( rb );
+    }
+
+    // 306 - hook: a rebuild de ocupantes iterava elemento morto do registro de tipos
+    // (poda só vive 2s após atrelar/desatrelar e roda no máx. 1x a cada 100ms)
+    void __fastcall hk_sec_occupants( void* out, void* a2, void* subject, void* holder,
+                                      void* a5, void* a6 )
+    {
+        hk_timer hk_t{ HK_SEC };
+        const DWORD now = GetTickCount();
+        static std::atomic< DWORD > next_prune{ 0 };
+        if ( static_cast< int32_t >( now - sec_prune_until.load( std::memory_order_acquire ) ) < 0 &&
+             static_cast< int32_t >( now - next_prune.load( std::memory_order_acquire ) ) >= 0 )
+        {
+            next_prune.store( now + 100, std::memory_order_release );
+            [&]()
+            {
+                __try { sec_occupants_prune( subject, holder ); }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+            }();
+        }
+        sec_occupants_hook->get_original< sec_occupants_fn >()( out, a2, subject, holder, a5, a6 );
+    }
+
     // 136 - estaciona uma carreta solta (apoio + freio + registro)
     void native_park_detached( void* t )
     {
@@ -1872,7 +1976,8 @@ namespace br_carretas
             {
                 prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked ) = 1;
                 prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked_registered ) = 1;
-                prism::offsets::field< uint8_t >( t, prism::offsets::trailer_brace_state ) = 1;
+                prism::offsets::field< float >( t, 0x123C ) = 0.f;
+                prism::offsets::field< float >( t, 0x1240 ) = 0.f;
             }
             else if ( trailer_teleport_hook != nullptr )
             {
@@ -1922,7 +2027,7 @@ namespace br_carretas
                 CCore::g_instance->info( "c{}: orphan parked record dropped (no manager)", i );
             }
             if ( record_retry[ i ] > 0 ) --record_retry[ i ];
-            const bool wants_record =
+            const bool wants_record = i == 0 &&
                 prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) == nullptr &&
                 ( is_detached( t ) || is_plugin_detached( t ) );
             if ( wants_record && mgr != nullptr ) record_mgr_logged[ i ] = false;
@@ -1934,13 +2039,12 @@ namespace br_carretas
             }
             if ( wants_record &&
                 record_retry[ i ] == 0 &&
-                parked_record_factory != nullptr && parked_record_mgr != nullptr &&
+                parked_record_mgr != nullptr &&
                 mgr != nullptr )
             {
                 void* rec = nullptr;
                 __try
                 {
-                    parked_record_factory( t );
                     void** it = mgr != nullptr && readable_ptr(
                         reinterpret_cast< uint8_t* >( mgr ) + 0x748 )
                         ? prism::offsets::field< void** >( mgr, 0x740 ) : nullptr;
@@ -1971,7 +2075,7 @@ namespace br_carretas
                     prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked_registered ) = 1;
                     record_tried[ i ] = true;
                     record_quiet[ i ] = 0;
-                    CCore::g_instance->info( "parked record {:p} created for c{}", rec, i );
+                    CCore::g_instance->info( "existing parked record {:p} linked to c{}", rec, i );
                 }
                 else
                 {
@@ -1981,12 +2085,13 @@ namespace br_carretas
                     {
                         ++record_quiet[ i ];
                         CCore::g_instance->warning(
-                            "parked record factory produced no record for c{} - retrying", i );
+                            "no existing T0 parked record for c{} - retrying", i );
                     }
                 }
             }
 
-            if ( prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) != nullptr &&
+            if ( i == 0 &&
+                prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) != nullptr &&
                 prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked_registered ) != 0 &&
                 parked_record_listed( t ) )
             {
@@ -2190,6 +2295,9 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &hk_lane_obstacle_scan ), 300, "hk_lane_obstacle_scan" );
             fn_index_add( fn_addr_of( &hk_lane_obstacle_query ), 301, "hk_lane_obstacle_query" );
             fn_index_add( fn_addr_of( &hk_lane_obstacle_sort ), 281, "hk_lane_obstacle_sort" );
+            fn_index_add( fn_addr_of( &sec_registry_prune ), 302, "sec_registry_prune" );
+            fn_index_add( fn_addr_of( &sec_occupants_prune ), 303, "sec_occupants_prune" );
+            fn_index_add( fn_addr_of( &hk_sec_occupants ), 306, "hk_sec_occupants" );
             fn_index_add( fn_addr_of( &native_park_detached ), 136, "native_park_detached" );
             fn_index_add( fn_addr_of( &crash_module_of ), 304, "crash_module_of" );
             fn_index_add( fn_addr_of( &crash_file_handle ), 305, "crash_file_handle" );

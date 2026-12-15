@@ -394,6 +394,55 @@ namespace br_carretas
             parked_xform_valid[ i ] = false;
         }
 
+        // a volta do menu desfaz os links que o jogo nao salva - religa a
+        // cadeia na ordem da foto, um engate por vez pelo caminho do Atrelar
+        if ( reload_frames > 0 )
+        {
+            --reload_frames;
+            if ( reload_frames == 0 )
+            {
+                for ( auto& p : reload_chain ) p = nullptr;
+            }
+            else if ( canon_age >= 90 && pending.kind == pending_kind::none &&
+                      truck_stopped() && handbrake_ok() )
+            {
+                for ( uint32_t i = 1; i < max_trailers && reload_chain[ i ] != nullptr; ++i )
+                {
+                    void* t = reload_chain[ i ];
+                    bool gone = canon_index_of( t ) >= 0 || !readable_ptr( t ) ||
+                        !is_trailer_obj( t );
+                    if ( !gone )
+                    {
+                        __try
+                        {
+                            gone = reinterpret_cast< uint64_t >( prism::offsets::field< void* >( t, 0xA0 ) ) != reload_sig[ i ][ 0 ] ||
+                                   reinterpret_cast< uint64_t >( prism::offsets::field< void* >( t, 0x150 ) ) != reload_sig[ i ][ 1 ];
+                        }
+                        __except ( EXCEPTION_EXECUTE_HANDLER ) { gone = true; }
+                    }
+                    if ( gone || joint( t ) != nullptr )
+                    {
+                        reload_chain[ i ] = nullptr;
+                        continue;
+                    }
+                    void* parent = reload_chain[ i - 1 ];
+                    if ( parent == nullptr || !readable_ptr( parent ) ||
+                         joint( parent ) == nullptr )
+                    {
+                        parent = i < max_trailers ? canon[ i - 1 ] : nullptr;
+                    }
+                    if ( parent == nullptr || !readable_ptr( parent ) ||
+                         joint( parent ) == nullptr ) break;
+                    if ( queue_op( pending_kind::connect, t, parent, false ) )
+                    {
+                        CCore::g_instance->info( "reload: religando elo {} {:p} em {:p}", i, t, parent );
+                        reload_chain[ i ] = nullptr;
+                    }
+                    break;
+                }
+            }
+        }
+
         if ( rig_armed )
         {
             if ( !settings::g_settings.cargo_restore || load_game_active() )
@@ -426,6 +475,8 @@ namespace br_carretas
         for ( auto& p : lu_canon ) p = nullptr;
         for ( auto& p : lu_inner ) p = nullptr;
         for ( auto& p4 : lu_inner_pos ) { for ( auto& k : p4 ) k = 0.f; }
+        for ( auto& p : reload_chain ) p = nullptr;
+        reload_frames = 0;
     }
 
     namespace

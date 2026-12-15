@@ -48,6 +48,8 @@ namespace br_carretas
 
         bool truckersmp_ = false;
 
+        void build_ui_frame_inner();
+
     public:
         static CCore* g_instance;
 
@@ -68,6 +70,7 @@ namespace br_carretas
 
         bool on_mouse_input( LPDIDEVICEOBJECTDATA );
         bool render();
+        void build_ui_frame();
         void toggle_input_hook();
         void toggle_ui();
         bool on_wnd_proc( HWND hwnd, UINT umsg, WPARAM wparam, LPARAM lparam );

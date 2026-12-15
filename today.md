@@ -1542,3 +1542,33 @@ a corrente volta a ser escrita e registrada right-after do teardown
 assincrono. No caminho do botao o rebuild fica bloqueado pelo guarda
 native_chain_call_active (sem trabalho duplicado). Vigia (fn308)
 cobre os cortes que o jogo fizer depois.
+
+## 09/12/2026 12:49 — Visibilidade das carretas em qualquer estado
+
+**Objetivo:** manter 1, 2 ou 3 carretas visiveis, estejam ligadas ao
+cavalo, ligadas entre si ou soltas.
+
+**O que foi feito:**
+- A manutencao passou a acompanhar tambem os elos entre carretas
+  fisicamente ligadas dentro de um conjunto solto do caminhao. Esse
+  conjunto era ignorado pelo filtro `parkedish`.
+- Os elos esperados sao acompanhados nos estados nativo e separado.
+  Se o elo ja esta correto, nao ha escrita; se some, o vigia tenta
+  restaurar o elo esperado e para apos tres cortes seguidos.
+- A validacao descarta elos com objetos invalidos ou com pai fisico
+  diferente. O pino nao passou a criar um elo generico para carreta
+  marcada como separada pelo plugin.
+- Removida a chamada que criava parked-record em runtime; a consulta
+  a um registro existente ficou restrita a T0.
+
+**Arquivos:** `src/windows/trailer_manipulation.cpp`,
+`src/windows/trailer_loadstate.cpp`
+
+**Build e instalacao:** Release compilada e instalada em
+`D:\Steam\steamapps\common\Euro Truck Simulator 2\bin\win_x64\plugins\`.
+A DLL instalada bate com a build (SHA-256:
+`088829985932BA1CF722260AF99B89AB5C2B61D1694E1BA51F715A31A9721740`).
+Backup da DLL anterior:
+`build/br_controle_de_carretas.before-visibility-20261209-124948.dll`.
+
+**Teste em jogo:** pendente. O jogo estava fechado durante a instalacao.

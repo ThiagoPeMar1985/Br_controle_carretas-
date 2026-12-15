@@ -28,6 +28,31 @@ namespace br_carretas
 
     void trigger_native_sleep();
 
+    namespace
+    {
+        std::mutex ui_action_mtx;
+        std::deque< std::function< void() > > ui_actions;
+    }
+
+    void defer_ui_action( std::function< void() > fn )
+    {
+        std::lock_guard< std::mutex > lk( ui_action_mtx );
+        ui_actions.push_back( std::move( fn ) );
+    }
+
+    void run_deferred_ui_actions()
+    {
+        std::deque< std::function< void() > > q;
+        {
+            std::lock_guard< std::mutex > lk( ui_action_mtx );
+            q.swap( ui_actions );
+        }
+        for ( auto& f : q )
+        {
+            try { f(); }
+            catch ( ... ) {}
+        }
+    }
 
     void* canon[ max_trailers ] = {};
     // último +0xEE8 válido visto na carreta — o destrutor nativo precisa
@@ -165,7 +190,8 @@ namespace br_carretas
         return true;
     }
 
-    // 073 - corta todos os links slave escritos pelo plugin
+    // 073 - corta os links-claim (filha solta ou morta); link real de carreta
+    // com junta sobrevive ao reset - sair e voltar do menu nao desfaz a cadeia
     void sever_all_claims()
     {
         std::lock_guard< std::recursive_mutex > claim_lk( claim_write_mutex );
@@ -177,7 +203,9 @@ namespace br_carretas
                 {
                     void* owner = edge.owner.load( std::memory_order_acquire );
                     void* child = edge.child.load( std::memory_order_acquire );
-                    if ( is_trailer_obj( owner ) && !cargo_freeze() )
+                    const bool real_link = is_trailer_obj( child ) &&
+                        prism::offsets::field< void* >( child, prism::offsets::trailer_physics_joint ) != nullptr;
+                    if ( is_trailer_obj( owner ) && !cargo_freeze() && !real_link )
                     {
                         void** sl = &prism::offsets::field< void* >( owner, prism::offsets::trailer_slave );
                         if ( *sl == child ) *sl = nullptr;
@@ -193,7 +221,7 @@ namespace br_carretas
     // 074 - zera todo o rastreio após reload ou falha
     void reset_trailer_state()
     {
-
+        vq_flush();
         sever_all_claims();
         lane_tracking_reset();
         const bool carry = carry_arm_tick != 0 && GetTickCount64() - carry_arm_tick < 15000;
@@ -210,7 +238,6 @@ namespace br_carretas
                 carry_xf[ i ] = parked_xform[ i ];
             }
         }
-        carry_arm_tick = 0;
         for ( auto& p : pending_orphans ) p = nullptr;
         for ( auto& s : orphan_sig ) { s[ 0 ] = 0; s[ 1 ] = 0; }
         orphan_delay = 0;
@@ -231,6 +258,28 @@ namespace br_carretas
                 }
             }
         }
+        for ( uint32_t i = 0; i < max_trailers; ++i )
+        {
+            void* t = canon[ i ];
+            reload_chain[ i ] = nullptr;
+            reload_sig[ i ][ 0 ] = 0;
+            reload_sig[ i ][ 1 ] = 0;
+            if ( t != nullptr && readable_ptr( t ) && is_trailer_obj( t ) &&
+                 joint( t ) != nullptr && !detached_idx[ i ] &&
+                 !is_detached( t ) && !is_plugin_detached( t ) )
+            {
+                __try
+                {
+                    reload_sig[ i ][ 0 ] = reinterpret_cast< uint64_t >(
+                        prism::offsets::field< void* >( t, 0xA0 ) );
+                    reload_sig[ i ][ 1 ] = reinterpret_cast< uint64_t >(
+                        prism::offsets::field< void* >( t, 0x150 ) );
+                    reload_chain[ i ] = t;
+                }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+            }
+        }
+        reload_frames = reload_chain[ 0 ] != nullptr ? 1800 : 0;
         for ( auto& c : canon ) c = nullptr;
         for ( auto& c : canon_ee8 ) c = nullptr;
         for ( auto& n : phys_node_of ) n = nullptr;
@@ -403,11 +452,11 @@ namespace br_carretas
         lane_obstacle_insert_hook.reset();
         lane_obstacle_resolve_hook.reset();
         lane_obstacle_scan_hook.reset();
+        sec_occupants_hook.reset();
         combo_length_hook.reset();
         cam_set_target_hook.reset();
         cam_update_hook.reset();
         lamp_mask_hook.reset();
-        lamp_propagate_hook.reset();
         trailer_dtor_hook.reset();
         apply_cables_hook.reset();
         set_lines_hook.reset();
@@ -473,6 +522,10 @@ namespace br_carretas
         air_register_channels();
 
         coupling_register_channels();
+
+        // valida a licença na abertura - o refresh por tick depende do
+        // frame_end da telemetria, que não dispara no menu do jogo
+        license::refresh( true );
 
         return true;
     }
@@ -549,6 +602,9 @@ namespace br_carretas
     void CTrailerManipulation::update_impl()
     {
 
+        vq_flush();
+        run_deferred_ui_actions();
+
         settings::poll_joystick_capture();
 
         license::refresh();
@@ -577,6 +633,7 @@ namespace br_carretas
         static uint64_t idle_sig = ~0ull;
         static uint32_t active = 0;
         static uint32_t pulse = 0;
+        static uint64_t active_extra_until_ms = 0;
         uint64_t sig = 0;
         void* cam_truck = nullptr;
         if ( auto* game_actor = CCore::g_instance->get_game_actor() )
@@ -606,10 +663,26 @@ namespace br_carretas
                 sig ^= 1ull << ( i + 8 );
             }
         }
-        if ( sig != idle_sig ) { idle_sig = sig; active = 300; }
-        else if ( active > 0 ) { --active; }
+        if ( sig != idle_sig )
+        {
+            idle_sig = sig;
+            active = 300;
+            active_extra_until_ms = 0;
+        }
+        else if ( active > 0 )
+        {
+            --active;
+            if ( active == 0 ) active_extra_until_ms = steady_ms() + 2000;
+        }
 
-        const bool wake = active > 0 || ++pulse >= 30;
+        bool active_extra = false;
+        if ( active_extra_until_ms != 0 )
+        {
+            active_extra = steady_ms() < active_extra_until_ms;
+            if ( !active_extra ) active_extra_until_ms = 0;
+        }
+
+        const bool wake = active > 0 || active_extra || ++pulse >= 30;
         if ( wake ) pulse = 0;
 
         pt[ 1 ] = __rdtsc();
@@ -1244,10 +1317,9 @@ namespace br_carretas
             ( this->connect_valid_ && truck_candidate ) );
         paint( coupling_enabled && direct_to_truck, truck_available );
         ImGui::BeginDisabled( !truck_available );
-        if ( ImGui::Button( direct_to_truck ? "Desatrelar##truck" : "Atrelar##truck" ) )
+        if ( !direct_to_truck && ImGui::Button( "Atrelar##truck" ) )
         {
-            if ( direct_to_truck ) this->disconnect_trailer( i );
-            else this->connect_trailer_to_truck( i );
+            defer_ui_action( [this, i] { this->connect_trailer_to_truck( i ); } );
         }
         ImGui::EndDisabled();
         ImGui::PopStyleColor( 4 );
@@ -1294,6 +1366,21 @@ namespace br_carretas
         ImGui::GetIO().FontGlobalScale = 1.25f * ui_s;
         ImGui::SetNextWindowSize( ImVec2( 560.f * ui_s, 540.f * ui_s ), ImGuiCond_FirstUseEver );
         ImGui::Begin( "Controle de Carretas" );
+        {
+            static DWORD last_pos_log = 0;
+            const DWORD now_ms = GetTickCount();
+            if ( now_ms - last_pos_log > 5000 )
+            {
+                last_pos_log = now_ms;
+                const ImVec2 wp = ImGui::GetWindowPos();
+                const ImVec2 ws = ImGui::GetWindowSize();
+                const ImVec2 ds = ImGui::GetIO().DisplaySize;
+                CCore::g_instance->info(
+                    "ui janela: pos=({:.0f},{:.0f}) size=({:.0f},{:.0f}) collapsed={} display=({:.0f},{:.0f})",
+                    wp.x, wp.y, ws.x, ws.y,
+                    ImGui::IsWindowCollapsed() ? 1 : 0, ds.x, ds.y );
+            }
+        }
         if ( !first_frame && scale_delta != 1.f )
             ImGui::SetWindowSize( ImVec2( ImGui::GetWindowSize().x * scale_delta,
                                           ImGui::GetWindowSize().y * scale_delta ) );
@@ -1424,6 +1511,7 @@ namespace br_carretas
         }
         ImGui::TextWrapped( "Vazamento de ar com o motor desligado" );
         ImGui::TextDisabled( "ao dormir ou descarregar com o motor off, o caminhão perde esta pressão por hora de jogo (0 = sem vazamento; ~1 bar/h esvazia o tanque em 10 h)" );
+
         ImGui::EndChild();
     }
 
@@ -1540,6 +1628,22 @@ namespace br_carretas
             strncpy_s( settings::g_settings.license_key, edit_key, _TRUNCATE );
             settings::save();
             license::refresh( true );
+        }
+        ImGui::SameLine();
+        if ( ImGui::Button( "Colar" ) )
+        {
+            if ( OpenClipboard( nullptr ) )
+            {
+                if ( const HANDLE h = GetClipboardData( CF_TEXT ) )
+                {
+                    if ( const char* txt = static_cast< const char* >( GlobalLock( h ) ) )
+                    {
+                        strncpy_s( edit_key, txt, _TRUNCATE );
+                        GlobalUnlock( h );
+                    }
+                }
+                CloseClipboard();
+            }
         }
         ImGui::SameLine();
         ImGui::BeginDisabled( settings::g_settings.license_key[ 0 ] == 0 );
@@ -1865,7 +1969,8 @@ namespace br_carretas
                 if ( joint( t ) != nullptr ) continue;
                 void** sl = &prism::offsets::field< void* >( t, prism::offsets::trailer_slave );
 
-                if ( prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) != nullptr &&
+                if ( i == 0 &&
+                     prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) != nullptr &&
                      prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked_registered ) != 0 &&
                      parked_record_listed( t ) )
                 {
@@ -1948,6 +2053,22 @@ namespace br_carretas
                 edge.stopped = false;
                 continue;
             }
+            if ( !is_trailer_obj( owner ) || !is_trailer_obj( child ) )
+            {
+                clear_claim_edge( owner );
+                edge.losses = 0;
+                edge.stopped = false;
+                continue;
+            }
+            if ( joint( child ) != nullptr &&
+                 prism::offsets::field< void* >( child, prism::offsets::trailer_parent ) != owner )
+            {
+                clear_claim_edge( owner );
+                edge.losses = 0;
+                edge.stopped = false;
+                continue;
+            }
+            if ( edge.stopped ) continue;
             if ( edge.losses >= 3 )
             {
                 if ( !edge.stopped )
@@ -2167,22 +2288,26 @@ namespace br_carretas
                 {
                     for ( uint32_t i = 0; i < ln; ++i )
                     {
-                        if ( parkedish[ i ] ) continue;
+                        if ( joint( live[ i ] ) == nullptr ) continue;
                         void* p = prism::offsets::field< void* >( live[ i ], prism::offsets::trailer_parent );
                         if ( p == nullptr || p == truck || !is_trailer_obj( p ) ) continue;
                         void** psl = &prism::offsets::field< void* >( p, prism::offsets::trailer_slave );
                         void* cur = *psl;
                         if ( cur == live[ i ] )
                         {
-                            clear_claim_edge( p );
+                            set_claim_edge( p, live[ i ] );
                             continue;
                         }
-                        if ( cur != nullptr && is_trailer_obj( cur ) && joint( cur ) != nullptr ) continue;
-                        slave_link_write( p, live[ i ] );
-                        clear_claim_edge( p );
+                        if ( cur != nullptr && is_trailer_obj( cur ) && joint( cur ) != nullptr &&
+                             prism::offsets::field< void* >( cur, prism::offsets::trailer_parent ) == p )
+                        {
+                            continue;
+                        }
+                        set_claim_edge( p, live[ i ] );
                     }
                 }
             }
+            vigia_claims();
 
             static uint32_t torn_tick = 0;
             if ( ++torn_tick >= 10 )
@@ -2342,7 +2467,6 @@ namespace br_carretas
 
                 if ( !nativo )
                 {
-                    vigia_claims();
                     // regra provada no log (23:58:19): o jogo ACEITA a carreta
                     // com record como RAIZ da corrente de claims (T0->T1->T2
                     // sobrevive em todo estado) e REJEITA claim de entrada nela
@@ -2464,7 +2588,8 @@ namespace br_carretas
                             if ( pass == 1 && !has_rec ) continue;
                             bool seen = false;
                             for ( uint32_t k = 0; k < vn; ++k ) seen |= vis[ k ] == t;
-                            if ( seen || !is_trailer_obj( t ) || joint( t ) != nullptr || is_plugin_detached( t ) )
+                            if ( seen || !is_trailer_obj( t ) || joint( t ) != nullptr ||
+                                 is_plugin_detached( t ) )
                             {
                                 continue;
                             }
