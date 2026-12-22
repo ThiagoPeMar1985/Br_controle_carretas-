@@ -1,5 +1,74 @@
 # Sessão 22/12/2026 — bloqueio de teleporte do load game (investigação)
 
+## G3 ATRASADO — o comando depois de tudo assentado (18:28)
+
+O usuário validou o port: "o teleport manteve as carretas na posição
+correta" ✓. Falta o cabo: o G3 passava JUNTO com a entrega — as carretas
+tinham acabado de ser teleportadas e o jogo re-pareou as mangueiras por
+proximidade (T0→T1 desenhada). O comando na mão do usuário, vindo
+DEPOIS com tudo assentado, desfaz.
+
+Correção (compilada e instalada 18:28): o G3 fica ATRASADO — armado na
+entrega (`cables_cmd_due_ms = now + 6s`, nos dois caminhos: a foto e o
+laço antigo) e passado pelo laço por frame quando o prazo vence (fora de
+load). No log: "cabo: g_trailer_cables_mode 3 passado apos a entrega" —
+agora ~6s depois da entrega, com tudo assentado.
+- Pendente: teste do usuário (o cenário do par unido → as poses certas →
+  o G3 6s depois → os cabos entre T0→T1 desfeitos).
+
+## PORT do sistema do USA: restauração por aresta com bloco unido (18:19)
+
+O teste do usuário (18:14) provou o bug: T0 engatada no cavalo, T1
+DESATRELADA de T0, T2 engatada na T1 (o par unido solto) — a restauração
+processou SÓ o slot 1 (a cabeça do bloco) e o slot 2 nunca foi
+restaurado ("Restoring detached trailer 2" não apareceu) — as poses
+trocaram e tudo se chocou na remontagem. O MESMO problema que o usuário
+teve no USA Trailer Control, corrigido lá com a restauração por aresta
+(validada em 8 testes).
+
+Port aplicado (compilada e instalada 18:19) — do
+`USA_trailer_controls/src/windows/trailer_unload.cpp`:
+- `cargo_slot_snap_t` + `cargo_slot_snapshot[]` (trailer_shared.hpp): a
+  fotografia por slot — pose, junção, pai (cavalo ou slot canon) e marcas.
+- `snapshot_cargo_graph()` (fn do loadunload): fotografa a formação no
+  BLOQUEIO do teleporte (o mesmo momento do USA); guarda durante a
+  janela de carga (não re-fotografa).
+- `restore_cargo_detached()`: classifica cabeças/membros pela cadeia de
+  pais da fotografia, DESFAZ as juntas do bloco de trás pra frente,
+  TELEPORTA CADA MEMBRO pela própria pose salva (sem depender do elo com
+  a da frente — ordem do usuário), RELIGA os membros nos pais salvos em
+  passadas (com guarda idempotente para o re-tento), confere o relink e
+  restaura as marcas de cada slot conforme a fotografia.
+- `restore_parked` (fn116): quando a fotografia existe, ela manda; no
+  sucesso consome a foto, passa o G3 e sai; na falha a foto fica para o
+  re-tento (a chegada de cada objeto re-dispara). O laço antigo fica
+  para o caso sem fotografia.
+- O gatilho da foto: no bloqueio do teleporte (`trailer_loadstate.cpp`,
+  o ramo any_detached — o mesmo lugar do USA).
+- Pendente: teste do usuário (o cenário exato: T0 no cavalo, T1+T2
+  unidas soltas → descarregar → cada uma na própria pose, religadas).
+
+## Carry vazando no load game — corrigido (18:12 — compilada e instalada)
+
+Prova no log (18:09): no LOAD GAME o carry rodou ("carrying detached
+slot 1/2" às 18:09:11.864) e a restauração separou as carretas por cima
+do save ("Restoring detached trailer 1" às 18:09:11.957). O janelão de
+2 minutos do carry não distinguia load game de descarregamento lento.
+
+Discriminador provado pelos logs: o load game tem dip LONGO fora do
+mundo (o menu + a tela de carga, sempre > 8s); o descarregamento tem
+dips CURTOS (1,5–2s — a regeneração lenta acontece com o mundo de pé, o
+usuário dirigindo, enquanto as carretas voltam pelo streaming).
+
+Correção (`trailer_loadgame.cpp` fn147): o detector mede a duração do
+dip (`world_left_ms`); no fim de um dip ≥ 8s (load de verdade, passou
+pelo menu) o carry é FECHADO (`carry_arm_tick = 0`) antes do reset — as
+marcas salvas não atravessam um load game. Dips curtos (o
+descarregamento e as fases dele) mantêm a janela armada. A ida e volta
+ao menu sem load (menu_round_trip) continua não mexendo em nada.
+- Pendente: teste do usuário (load game → as carretas vêm como o save
+  diz; descarregamento lento → as separadas continuam voltando).
+
 ## Comando das mangueiras: G3 fixo (17:55 — compilada e instalada)
 
 O modo pela contagem (1/2) FALHOU no teste (log 17:51): o comando deixou

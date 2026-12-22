@@ -328,6 +328,7 @@ namespace br_carretas
                     {
                         cargo_seq_ms = steady_ms();
                         cargo_respawn_done = false;
+                        snapshot_cargo_graph();
                     }
                 }
                 const bool block = settings::g_settings.cargo_restore && dist < 3000.f;

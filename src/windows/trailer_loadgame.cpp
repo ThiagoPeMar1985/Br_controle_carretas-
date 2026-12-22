@@ -12,6 +12,8 @@ namespace br_carretas
 
         void* last_truck = nullptr;
 
+        uint64_t world_left_ms = 0;
+
         void* menu_truck = nullptr;
         void* menu_canon[ max_trailers ] = {};
         uint64_t menu_sig[ max_trailers ][ 2 ] = {};
@@ -70,6 +72,7 @@ namespace br_carretas
     // 147 - por tick: detecta fim de load e zera o estado do mundo antigo
     void load_game_update()
     {
+        const uint64_t now_ms = GetTickCount64();
         void* truck = nullptr;
         if ( auto* ga = CCore::g_instance->get_game_actor() )
         {
@@ -77,7 +80,11 @@ namespace br_carretas
         }
         if ( load_game_active() )
         {
-            if ( !was_loading ) capture_world_identity( truck );
+            if ( !was_loading )
+            {
+                capture_world_identity( truck );
+                world_left_ms = now_ms;
+            }
             was_loading = true;
             return;
         }
@@ -86,9 +93,13 @@ namespace br_carretas
         if ( truck != nullptr ) last_truck = truck;
         if ( !was_loading && !truck_swapped ) return;
         const bool menu_round_trip = was_loading && world_unchanged( truck );
+        const bool dip_longo = was_loading && world_left_ms != 0 &&
+            now_ms - world_left_ms >= 8000;
+        world_left_ms = 0;
         was_loading = false;
         if ( menu_round_trip ) return;
 
+        if ( dip_longo ) carry_arm_tick = 0;
         reset_trailer_state();
         workshop_respawn_discard();
     }

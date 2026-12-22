@@ -14,6 +14,184 @@ namespace br_carretas
         if ( settings::g_settings.cargo_restore ) restore_parked();
     }
 
+    // G3 atrasado: armado na entrega, passado quando tudo assentou
+    static uint64_t cables_cmd_due_ms = 0;
+
+    // fotografa a formacao atual por slot: pose, juncao, pai (cavalo ou slot
+    // canon) e marcas - a materia-prima da restauracao por aresta
+    bool snapshot_cargo_graph()
+    {
+        if ( cargo_slot_snapshot_count > 0 && in_cargo_window() ) return true;
+        auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+
+        uint32_t count = 0;
+        while ( count < max_trailers && canon[ count ] != nullptr ) ++count;
+        if ( count == 0 ) return false;
+
+        for ( uint32_t i = 0; i < max_trailers; ++i ) cargo_slot_snapshot[ i ] = {};
+        cargo_slot_snapshot_count = count;
+        for ( uint32_t i = 0; i < count; ++i )
+        {
+            void* t = canon[ i ];
+            cargo_slot_snap_t& slot = cargo_slot_snapshot[ i ];
+            slot.valid = readable_ptr( t ) && hook_world( t, slot.xform );
+            slot.jointed = readable_ptr( t ) && joint( t ) != nullptr;
+            slot.detached_mark = is_detached( t );
+            slot.plugin_detached_mark = is_plugin_detached( t );
+            slot.detached_slot_mark = detached_idx[ i ];
+
+            if ( !slot.jointed ) continue;
+            void* parent = prism::offsets::field< void* >( t, prism::offsets::trailer_parent );
+            if ( parent == truck && truck != nullptr )
+            {
+                slot.parent_is_truck = true;
+            }
+            else
+            {
+                slot.parent_slot = canon_index_of( parent );
+                if ( slot.parent_slot < 0 )
+                {
+                    CCore::g_instance->warning(
+                        "cargo snapshot incompleto: c{} pai {:p} fora dos slots canon",
+                        i, parent );
+                    slot.valid = false;
+                }
+            }
+        }
+        CCore::g_instance->info( "cargo snapshot: {} slots canon", count );
+        return true;
+    }
+
+    // desfaz as juntas partidas antes da carga e devolve cada peca ao lugar
+    // salvo; bloco unido entre si e desfeito, teleportado membro a membro e religado depois
+    bool restore_cargo_detached()
+    {
+        if ( cargo_slot_snapshot_count == 0 ) return true;
+
+        auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+
+        const uint32_t count = cargo_slot_snapshot_count < max_trailers
+            ? cargo_slot_snapshot_count : max_trailers;
+
+        bool head[ max_trailers ] = {};
+        bool member[ max_trailers ] = {};
+        for ( uint32_t i = 1; i < count; ++i )
+        {
+            const cargo_slot_snap_t& saved = cargo_slot_snapshot[ i ];
+            if ( !saved.valid ) continue;
+            if ( !saved.jointed ) { head[ i ] = true; continue; }
+            uint32_t cur = i;
+            for ( uint32_t hops = 0; hops < max_trailers; ++hops )
+            {
+                const cargo_slot_snap_t& cs = cargo_slot_snapshot[ cur ];
+                if ( cs.parent_is_truck ) break;
+                if ( cs.parent_slot < 0 ||
+                     static_cast< uint32_t >( cs.parent_slot ) >= count ) break;
+                const cargo_slot_snap_t& ps = cargo_slot_snapshot[ cs.parent_slot ];
+                if ( !ps.valid ) break;
+                if ( !ps.jointed ) { member[ i ] = true; break; }
+                cur = static_cast< uint32_t >( cs.parent_slot );
+            }
+        }
+
+        for ( int i = static_cast< int >( count ) - 1; i >= 1; --i )
+        {
+            if ( !head[ i ] && !member[ i ] ) continue;
+            void* t = canon[ i ];
+            if ( t == nullptr || !readable_ptr( t ) || !is_trailer_obj( t ) ) return false;
+            if ( joint( t ) == nullptr ) continue;
+            void* parent = prism::offsets::field< void* >( t, prism::offsets::trailer_parent );
+            if ( parent == nullptr || !readable_ptr( parent ) ) return false;
+            disconnect_now( t, parent, parent == truck );
+            if ( joint( t ) != nullptr )
+            {
+                CCore::g_instance->warning( "cargo edge restore could not detach c{}", i );
+                return false;
+            }
+        }
+
+        for ( uint32_t i = 1; i < count; ++i )
+        {
+            if ( !head[ i ] && !member[ i ] ) continue;
+            hook_xform_t target = cargo_slot_snapshot[ i ].xform;
+            if ( !teleport_safe( canon[ i ], &target ) ) return false;
+        }
+
+        bool connected[ max_trailers ] = {};
+        for ( uint32_t pass = 0; pass < count; ++pass )
+        {
+            bool progress = false;
+            for ( uint32_t i = 1; i < count; ++i )
+            {
+                if ( !member[ i ] || connected[ i ] ) continue;
+                const cargo_slot_snap_t& saved = cargo_slot_snapshot[ i ];
+                void* parent = canon[ saved.parent_slot ];
+                if ( parent == nullptr || !readable_ptr( parent ) ) continue;
+                void* t = canon[ i ];
+                if ( joint( t ) != nullptr &&
+                    prism::offsets::field< void* >( t, prism::offsets::trailer_parent ) == parent )
+                {
+                    connected[ i ] = true;
+                    progress = true;
+                    continue;
+                }
+                connect_now( t, parent, false );
+                if ( joint( t ) != nullptr &&
+                    prism::offsets::field< void* >( t, prism::offsets::trailer_parent ) == parent )
+                {
+                    connected[ i ] = true;
+                    progress = true;
+                    CCore::g_instance->info( "cargo edge restore: c{} religada na c{}", i, saved.parent_slot );
+                }
+            }
+            if ( !progress ) break;
+        }
+
+        for ( uint32_t i = 1; i < count; ++i )
+        {
+            if ( !member[ i ] ) continue;
+            void* t = canon[ i ];
+            void* parent = canon[ cargo_slot_snapshot[ i ].parent_slot ];
+            if ( joint( t ) == nullptr ||
+                prism::offsets::field< void* >( t, prism::offsets::trailer_parent ) != parent )
+            {
+                CCore::g_instance->warning( "cargo edge restore could not relink c{}", i );
+                return false;
+            }
+        }
+
+        for ( uint32_t i = 1; i < count; ++i )
+        {
+            const cargo_slot_snap_t& saved = cargo_slot_snapshot[ i ];
+            void* t = canon[ i ];
+            if ( member[ i ] )
+            {
+                if ( saved.detached_mark ) mark_detached( t );
+                else unmark_detached( t );
+                if ( saved.plugin_detached_mark ) mark_plugin_detached( t );
+                else unmark_plugin_detached( t );
+                detached_idx[ i ] = saved.detached_slot_mark;
+                anchor_valid[ i ] = false;
+                continue;
+            }
+            if ( !head[ i ] ) continue;
+            mark_detached( t );
+            if ( saved.plugin_detached_mark ) mark_plugin_detached( t );
+            detached_idx[ i ] = true;
+            parked_xform[ i ] = saved.xform;
+            parked_xform_valid[ i ] = true;
+            anchor_valid[ i ] = false;
+        }
+
+        CCore::g_instance->info(
+            "cargo edge restore complete: detached slots returned to saved poses" );
+        return true;
+    }
+
     // 116 - recoloca o conjunto após respawn de carga: re-detacha seções e teleporta pras poses salvas
     void restore_parked()
     {
@@ -40,6 +218,16 @@ namespace br_carretas
                         game_actor, &rig_truck_xform, rig_replay_a3, rig_replay_a4 );
                 }
             }
+        }
+
+        if ( cargo_slot_snapshot_count > 0 )
+        {
+            if ( restore_cargo_detached() )
+            {
+                cargo_slot_snapshot_count = 0;
+                cables_cmd_due_ms = GetTickCount64() + 6000;
+            }
+            return;
         }
 
         for ( int i = static_cast< int >( max_trailers ) - 1; i >= 0; --i )
@@ -123,8 +311,7 @@ namespace br_carretas
 
         if ( entregue )
         {
-            queue_cmd( "g_trailer_cables_mode 3" );
-            CCore::g_instance->info( "cabo: g_trailer_cables_mode 3 passado apos a entrega" );
+            cables_cmd_due_ms = GetTickCount64() + 6000;
         }
     }
 
@@ -150,6 +337,12 @@ namespace br_carretas
     void coupling_parked_update()
     {
         if ( load_game_active() ) return;
+        if ( cables_cmd_due_ms != 0 && GetTickCount64() >= cables_cmd_due_ms )
+        {
+            cables_cmd_due_ms = 0;
+            queue_cmd( "g_trailer_cables_mode 3" );
+            CCore::g_instance->info( "cabo: g_trailer_cables_mode 3 passado apos a entrega" );
+        }
         workshop_respawn_update();
         garage_update();
 

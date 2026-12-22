@@ -990,6 +990,22 @@ namespace br_carretas
     inline uint64_t carry_arm_tick = 0;
     inline bool carry_hold[ max_trailers ] = {};
 
+    // fotografia do descarregamento: por slot, a pose, a juncao, o pai e as
+    // marcas - tirada no bloqueio do teleporte, consumida pela restauracao
+    struct cargo_slot_snap_t
+    {
+        bool valid = false;
+        bool jointed = false;
+        bool parent_is_truck = false;
+        int parent_slot = -1;
+        bool detached_mark = false;
+        bool plugin_detached_mark = false;
+        bool detached_slot_mark = false;
+        hook_xform_t xform{};
+    };
+    inline cargo_slot_snap_t cargo_slot_snapshot[ max_trailers ] = {};
+    inline uint32_t cargo_slot_snapshot_count = 0;
+
     // janela do carry: 2 minutos - o descarregamento lento pode demorar a
     // recriar as carretas; dentro dela as marcas carregadas sao estado salvo
     inline bool carry_window_active()
@@ -1162,6 +1178,8 @@ namespace br_carretas
     bool block_camera_zero_teleport( void* arg );
     void workshop_respawn_update();
     void workshop_respawn_discard();
+    bool snapshot_cargo_graph();
+    bool restore_cargo_detached();
     bool load_game_active();
     void load_game_update();
     void garage_update();

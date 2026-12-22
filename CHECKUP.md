@@ -43,13 +43,15 @@ pendente). Itens abaixo aguardam o teste do ciclo completo:
 
 ## 3. Carga e descarga (doca)
 
-Estado (22/12): **a validar** — o usuário ainda não sabe se funciona
-com as carretas separadas.
+Estado (22/12, noite): **validado pelo usuário em todas as formações
+testadas** — todas separadas ✓, o par unido (T1+T2 engatadas entre si,
+soltas do cavalo) ✓, o conjunto todo montado ✓. O port da restauração
+por aresta do USA + o G3 atrasado funcionando.
 
-- [ ] 3.1 — Descarregar com carretas separadas: cada uma volta exatamente
+- [X] 3.1 — Descarregar com carretas separadas: cada uma volta exatamente
       na posição em que estava.
-- [ ] 3.2 — Carregar com carretas separadas: as posições se mantêm.
-- [ ] 3.3 — Com o par unido (T1+T2 engatadas entre si, soltas do cavalo):
+- [X] 3.2 — Carregar com carretas separadas: as posições se mantêm.
+- [X] 3.3 — Com o par unido (T1+T2 engatadas entre si, soltas do cavalo):
       o par volta junto, cada uma na sua pose.
 - [ ] 3.4 — Cavalo+T0 atrelados e T2 solta longe: cada parte volta no
       lugar certo.
@@ -67,7 +69,8 @@ funcionam" — com o código aprovado restaurado).
 - [X] 4.3 — Guincho → levar pra oficina: bloqueado, o cavalo fica no lugar.
 - [X] 4.4 — Guincho → trazer pra rua: bloqueado.
 - [X] 4.5 — Câmera zero (Ctrl+F9): bloqueado, o cavalo fica no lugar.
-- [ ] 4.6 — Devolução da carreta na garagem: funciona corretamente.
+- [X] 4.6 — Devolução da carreta na garagem: funciona corretamente.
+      Validado (22/12) com a carreta ENGATADA e com a carreta SEPARADA.
 - [ ] 4.7 — Compra de itens na oficina: o jogo reconstrói a carreta e
       nada quebra (sem carreta invisível, sem crash).
 
