@@ -11,6 +11,8 @@ namespace br_carretas
         // pausada durante o load: o respawn mata os objetos e recria - as
         // marcas tem que sobreviver pra ser restauradas nos slots novos
         if ( load_game_active() ) return;
+        // janela do carry ativa: as marcas carregadas atravessam o respawn lento
+        if ( carry_window_active() ) return;
         for ( uint32_t i = 0; i < max_trailers; ++i )
         {
             void* t = canon[ i ];

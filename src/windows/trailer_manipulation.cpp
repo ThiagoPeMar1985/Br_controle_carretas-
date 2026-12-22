@@ -224,7 +224,9 @@ namespace br_carretas
         vq_flush();
         sever_all_claims();
         lane_tracking_reset();
-        const bool carry = carry_arm_tick != 0 && GetTickCount64() - carry_arm_tick < 15000;
+        // janela do carry: 2 minutos - o descarregamento lento pode demorar a
+        // recriar as carretas e as coordenadas tem que estar prontas quando isso acontecer
+        const bool carry = carry_window_active();
         bool carry_keep[ max_trailers ] = {};
         bool was_head[ max_trailers ] = {};
         hook_xform_t carry_xf[ max_trailers ] = {};
@@ -2318,7 +2320,7 @@ namespace br_carretas
                         canon_jointless_frames[ i ] = 0;
                     }
 
-                    if ( live_to_truck && !carry_hold[ i ] &&
+                    if ( live_to_truck && !carry_hold[ i ] && !carry_window_active() &&
                         ( is_detached( t ) || is_plugin_detached( t ) || detached_idx[ i ] ) )
                     {
                         unmark_detached( t );

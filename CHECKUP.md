@@ -10,6 +10,10 @@ Legenda: `[ ]` = falta checar · `[X]` = funciona · `[F]` = falha
 
 ## 1. Desatrelar e atrelar (tecla T / janela do plugin)
 
+Estado (22/12): **os botões de desatrelar funcionam**. Falta validar o
+ciclo completo sem gerar erros (o item que o usuário apontou como
+pendente). Itens abaixo aguardam o teste do ciclo completo:
+
 - [ ] 1.1 — Desatrelar a Carreta 1 (T0) do cavalo NA RUA: ela fica parada
       no lugar, visível, e não sai rodando.
 - [ ] 1.2 — Desatrelar a Carreta 2 (T1) da Carreta 1: só ela solta; a
@@ -39,6 +43,9 @@ Legenda: `[ ]` = falta checar · `[X]` = funciona · `[F]` = falha
 
 ## 3. Carga e descarga (doca)
 
+Estado (22/12): **a validar** — o usuário ainda não sabe se funciona
+com as carretas separadas.
+
 - [ ] 3.1 — Descarregar com carretas separadas: cada uma volta exatamente
       na posição em que estava.
 - [ ] 3.2 — Carregar com carretas separadas: as posições se mantêm.
@@ -50,13 +57,16 @@ Legenda: `[ ]` = falta checar · `[X]` = funciona · `[F]` = falha
 
 ## 4. Teleportes (o sistema do bloqueio)
 
-- [ ] 4.1 — LOAD GAME normal: o conjunto fica onde estava no save.
-- [ ] 4.2 — LOAD GAME com mudança no jogo (a mensagem "vamos te
+Estado (22/12): **funcionam** (o usuário confirmou: "os teleportes
+funcionam" — com o código aprovado restaurado).
+
+- [X] 4.1 — LOAD GAME normal: o conjunto fica onde estava no save.
+- [X] 4.2 — LOAD GAME com mudança no jogo (a mensagem "vamos te
       teleportar para uma oficina, escolha a cidade"): o teleporte é
       BLOQUEADO — você fica onde a carreta estava, não vai pra oficina.
-- [ ] 4.3 — Guincho → levar pra oficina: bloqueado, o cavalo fica no lugar.
-- [ ] 4.4 — Guincho → trazer pra rua: bloqueado.
-- [ ] 4.5 — Câmera zero (Ctrl+F9): bloqueado, o cavalo fica no lugar.
+- [X] 4.3 — Guincho → levar pra oficina: bloqueado, o cavalo fica no lugar.
+- [X] 4.4 — Guincho → trazer pra rua: bloqueado.
+- [X] 4.5 — Câmera zero (Ctrl+F9): bloqueado, o cavalo fica no lugar.
 - [ ] 4.6 — Devolução da carreta na garagem: funciona corretamente.
 - [ ] 4.7 — Compra de itens na oficina: o jogo reconstrói a carreta e
       nada quebra (sem carreta invisível, sem crash).
@@ -68,14 +78,19 @@ Legenda: `[ ]` = falta checar · `[X]` = funciona · `[F]` = falha
 
 ## 6. Controles da carreta (sliders e teclas)
 
-- [ ] 6.1 — "Carreta freia mais" (slider): com valor alto, a carreta
-      trava as rodas antes / freia mais forte.
-- [ ] 6.2 — "Compressor" (slider): o ar do cavalo enche mais rápido.
-- [ ] 6.3 — Eixos erguíveis: a tecla ergue e abaixa os eixos marcados na
-      janela; ao engatar a ré, o primeiro eixo ergue sozinho (se ligado).
-- [ ] 6.4 — Direcionais (painel Oversize): as setas giram o eixo da
-      carreta travada; centraliza sozinho ao soltar.
-- [ ] 6.5 — Suspensão (slider): a altura da carreta muda e volta.
+- [?] 6.1 — "Carreta freia mais" (slider): no 0 com carreta vazia, sem
+      diferença (esperado — 0 = nativo). No 200 "parece que funciona".
+      FALTA TESTE DIRETO: comparar a frenagem no 0 vs no 200.
+- [?] 6.2 — "Compressor" (slider): o compressor original funciona; o
+      boost funciona "vez ou outra" (intermitente) — rever.
+- [X] 6.3 — Eixos erguíveis: funciona por carreta separadamente.
+      Observação: eixos no chão + carreta vazia = todas as rodas travam;
+      com o eixo no alto, só segura depois de um tempo travando os eixos.
+- [X] 6.4 — Direcionais (painel Oversize): tudo funciona.
+- [X] 6.5 — Suspensão (slider): salvar a suspensão na tela de carretas
+      funciona.
+- [X] — Tela de teclas: tudo funciona. Opções: funciona.
+- [?] — Vazamento de ar: deve funcionar (sem teste dedicado ainda).
 
 ---
 

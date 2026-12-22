@@ -19,6 +19,7 @@ namespace br_carretas
     {
 
         if ( cargo_freeze() ) return;
+        bool entregue = false;
         if ( rig_armed )
         {
             rig_armed = false;
@@ -106,6 +107,7 @@ namespace br_carretas
                             mi, antes.pos.x, antes.pos.y, antes.pos.z,
                             parked_xform[ mi ].pos.x, parked_xform[ mi ].pos.y,
                             parked_xform[ mi ].pos.z );
+                        entregue = true;
                     }
                     else
                     {
@@ -117,6 +119,12 @@ namespace br_carretas
                 m = ( next != m && next != nullptr && readable_ptr( next )
                     && is_trailer_obj( next ) && joint( next ) != nullptr ) ? next : nullptr;
             }
+        }
+
+        if ( entregue )
+        {
+            queue_cmd( "g_trailer_cables_mode 3" );
+            CCore::g_instance->info( "cabo: g_trailer_cables_mode 3 passado apos a entrega" );
         }
     }
 
@@ -157,6 +165,10 @@ namespace br_carretas
         for ( uint32_t i = 0; i < max_trailers; ++i )
         {
             if ( canon[ i ] != lu_canon[ i ] && lu_canon[ i ] != nullptr ) respawned = true;
+            // recarga do vazio: a janela escura longa deixa o tick anterior
+            // vazio - detecta a chegada do objeto de slot destacado carregado
+            if ( lu_canon[ i ] == nullptr && canon[ i ] != nullptr && detached_idx[ i ] )
+                respawned = true;
             lu_canon[ i ] = canon[ i ];
         }
         if ( respawned ) restore_parked();
@@ -390,6 +402,10 @@ namespace br_carretas
         }
         for ( uint32_t i = trailer_count; i < max_trailers; ++i )
         {
+            // janela do carry: as marcas carregadas sao o estado salvo do
+            // descarregamento - os limpadores nao podem apaga-las
+            if ( carry_window_active() && detached_idx[ i ] && parked_xform_valid[ i ] )
+                continue;
             detached_idx[ i ] = false;
             parked_xform_valid[ i ] = false;
         }

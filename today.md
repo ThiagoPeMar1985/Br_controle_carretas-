@@ -1,5 +1,152 @@
 # Sessão 22/12/2026 — bloqueio de teleporte do load game (investigação)
 
+## Comando das mangueiras: G3 fixo (17:55 — compilada e instalada)
+
+O modo pela contagem (1/2) FALHOU no teste (log 17:51): o comando deixou
+o ajuste do jogo em 1 — e o ajuste é PERSISTENTE: quando o usuário
+atrelou T1 e T2, o trabalho de cabos rodou com mode=1 (o log mostra
+"apply_cables ... mode=1" duas vezes) → T0→T1 e T1→T2 sem cabo; o
+usuário resolveu na mão.
+
+Ordem do usuário: voltar pro **G3 fixo** — `g_trailer_cables_mode 3`
+sempre (o transcritor de voz tinha gerado o "Q3"/a contagem; é G3).
+Em `restore_parked` (fn116), no fim (após a entrega): o comando G3 pelo
+console do jogo. Com o ajuste em 3, os atrelamentos posteriores constroem
+os cabos certos (o modo nativo).
+No log: "cabo: g_trailer_cables_mode 3 passado apos a entrega".
+- Pendente: teste do usuário (descarregamento → separadas → G3 →
+  reatrelar T1/T2 → cabos entre T0→T1 e T1→T2 corretos).
+
+## Comando das mangueiras: modo pela contagem (17:48 — REVERTIDO)
+
+Tentativa com o modo pela contagem de engatadas (1/2/nada) — falhou no
+teste (o ajuste persistente ficou em 1 e quebrou os atrelamentos
+posteriores). Revertida pela ordem do usuário; substituída pelo G3 fixo.
+
+## Comando das mangueiras POR ÚLTIMO (17:41 — compilada e instalada)
+
+O teste do comando fixo modo 3 FALHOU (log 17:44): o comando refaz os
+cabos do jogo INTEIRO e o jogo re-pareia as mangueiras POR PROXIMIDADE —
+desenhou mangueiras nas carretas SOLTAS (paradas perto do cavalo nas
+poses salvas), por cima do esconder do plugin (set_lines 0,1 rodou
+antes). O comando na mão do usuário funcionou antes porque naquele teste
+as carretas estavam UNIDAS (não havia solta perto).
+
+Regra do usuário (implementada): o modo do comando = quantas carretas
+estão ENGATADAS na corrente, medido na entrega:
+- 1 engatada (T0 somente) → `g_trailer_cables_mode 1`;
+- 2 engatadas (T1 mais T2) → `g_trailer_cables_mode 2`;
+- todas engatadas → NADA (o jogo originalmente já constrói tudo);
+- 0 engatadas → nada.
+Em `restore_parked` (fn116), no fim (após a entrega — o flag `entregue`
+liga no "OK: teleporte slot"): conta engatadas/total no canon e passa o
+comando do modo certo. Nenhuma lógica existente alterada.
+No log: "cabo: g_trailer_cables_mode N passado apos a entrega
+(engatadas=N total=M)".
+- Pendente: teste do usuário.
+
+## Comando das mangueiras POR ÚLTIMO (17:41 — compilada e instalada)
+
+Ordem do usuário: o comando `g_trailer_cables_mode 3` deve ser passado
+DEPOIS do que já acontece — após as carretas serem colocadas nas
+posições corretas, as conexões conferidas e a entrega feita. Feito em
+`restore_parked` (fn116): um flag `entregue` ligado no "OK: teleporte
+slot" (a entrega) e, no FIM da função, o comando é passado pelo console
+do jogo. Nenhuma lógica existente alterada; nada roda antes da entrega.
+No log: "cabo: g_trailer_cables_mode 3 passado apos a entrega".
+- Pendente: teste do usuário.
+
+## Descarregamento validado; correção das mangueiras REVERTIDA
+
+- O usuário validou: o descarregamento com separadas FUNCIONOU (as
+  carretas voltaram separadas como deixadas; reengate de T1/T2 ok).
+- A correção do visual das mangueiras (reescrever
+  `g_trailer_cables_mode 3` no respawn) foi APLICADA e REVERTIDA: piorou
+  — os cabos ligaram em todas as carretas soltas. O código está sem ela.
+- Bug visual das mangueiras entre cavalo e T0 após o respawn: EM ABERTO
+  (o usuário corrige na mão com `g_trailer_cables_mode 3`).
+
+## CORREÇÃO 2 do descarregamento (17:21 — compilada e instalada)
+
+O teste com a correção 1 falhou de novo (log 17:12–17:13): o carry armou
+as marcas DUAS vezes (17:13:07.038 e 17:13:09.156 — o descarregamento
+recarrega o mundo em DUAS fases, dois resets com 2,1s) e mesmo assim a
+restauração não rodou; as carretas novas voltaram TODAS ENGATADAS
+(jnt=3 às 17:13:09.018). Dois limpadores matavam as marcas carregadas:
+
+1. O laço limpador dos slots acima de `trailer_count`
+   (trailer_loadunload.cpp): logo após cada reset o contador vale 0 →
+   o laço apagava TODAS as marcas, incluindo as carregadas, no tick
+   seguinte ao reset.
+2. A manutenção do comboio (trailer_manipulation.cpp ~2323): com a
+   carreta regluda no cavalo (`live_to_truck`) e `carry_hold` falso,
+   limpava a marca de desatrelada.
+
+Correção 2 (a janela do carry protegendo o estado salvo):
+- `trailer_shared.hpp`: `carry_window_active()` — a janela de 2 minutos
+  num lugar só.
+- `trailer_loadunload.cpp` (o laço limpador): durante a janela, os slots
+  com marca carregada (`detached_idx && parked_xform_valid`) não são
+  limpos — são o estado salvo do descarregamento.
+- `trailer_manipulation.cpp` (a manutenção): não desmarca durante a
+  janela (a restauração é quem consome a marca).
+- `trailer_garage.cpp` + o reset (fn074): usam o helper.
+- Com as marcas vivas, a máquina de re-reatrelamento que JÁ EXISTE
+  (`rejoined_frames` — 30 frames com a marca ativa e o objeto engatado →
+  restore_parked) é quem executa a devolução; o gatilho da recarga do
+  vazio (correção 1) continua como caminho extra.
+- Pendente: teste do usuário (descarregamento com separadas → separadas).
+
+## CORREÇÃO do descarregamento unindo as cargas (15:59 — compilada e instalada)
+
+Prova no log (15:29–15:35, teste do usuário): o CARREGAMENTO restaurou
+(separadas ✓ — a janela escura curta, a detecção pegou); o
+DESCARREGAMENTO não restaurou (unidas ✗ — a janela escura LONGA: dois
+resets com 1,5s, o canon vazio por vários ticks; o jogo recriou as
+carretas TODAS ENGATADAS às 15:35:24.964 e o gatilho cegou — ele só
+dispara quando o canon do tick ANTERIOR está preenchido). O SALVAR
+funcionou nos dois (o carry rodou nos dois); falhou só o APLICAR.
+
+Correção (3 peças, autorizada pelo usuário — o monitor armado até 2min):
+1. `trailer_manipulation.cpp` (reset fn074): a janela do carry 15s →
+   **120s** — as coordenadas ficam prontas mesmo com o respawn lento.
+2. `trailer_garage.cpp` (fn166): pausada enquanto a janela do carry está
+   ativa — era ela que derrubava as marcas 1,5s após o respawn
+   ("garage: dead canon slot marks dropped" às 15:35:24.066).
+3. `trailer_loadunload.cpp` (fn118): o gatilho agora também dispara na
+   RECARGA DO VAZIO — objeto novo de slot destacado carregado chega no
+   canon com o tick anterior vazio → restore_parked (o laço salta o que
+   já está solto; cada slot é processado quando o objeto dele chega).
+- Pendente: teste do usuário (descarregamento com separadas → as cargas
+  devem voltar separadas; no log: "Restoring detached trailer" +
+  "OK: teleporte slot" DEPOIS da recriação).
+
+## CHECKUP do usuário (22/12, tarde) — estado das funções
+
+**Funcionando (confirmado pelo usuário):**
+- Erguer os eixos — por carreta separadamente.
+- Botões de desatrelar.
+- Salvar a suspensão (tela de carretas).
+- Tela de teclas — tudo. Direcionais — tudo. Opções.
+- Teleportes (bloqueio de teleporte) — com o código aprovado restaurado.
+- Compressor de ar original.
+- Eixos no chão + carreta vazia = todas as rodas travam.
+
+**Incerto / a validar:**
+- "Carreta freia mais": no 0 com carreta vazia sem diferença (esperado);
+  no 200 "parece que funciona" — falta teste direto comparando 0 vs 200.
+- Compressor com boost: funciona "vez ou outra" (intermitente) — rever.
+- Vazamento de ar: deve funcionar, sem teste dedicado.
+- Eixo no alto: só segura depois de um tempo travando os eixos
+  (observação do usuário — comportamento a conferir).
+- Carga/descarga com carretas separadas: o usuário ainda não sabe se
+  funciona — validar.
+- Desatrelamento/reatrelamento: os botões funcionam; falta validar o
+  ciclo completo SEM gerar erros (o item pendente apontado).
+
+**Foco acordado:** terminar o que falta hoje — validar o ciclo de
+desatrelar/reatrelar sem erros e a carga/descarga com separadas.
+
 ## PROVADO NO LOG (11:05–11:06, variante "viagem rápida para a oficina mais perto")
 
 - O jogo usou o caminho destruir+reconstruir (dtor c2/c1/c0 às

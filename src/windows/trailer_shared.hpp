@@ -990,6 +990,13 @@ namespace br_carretas
     inline uint64_t carry_arm_tick = 0;
     inline bool carry_hold[ max_trailers ] = {};
 
+    // janela do carry: 2 minutos - o descarregamento lento pode demorar a
+    // recriar as carretas; dentro dela as marcas carregadas sao estado salvo
+    inline bool carry_window_active()
+    {
+        return carry_arm_tick != 0 && GetTickCount64() - carry_arm_tick < 120000;
+    }
+
     inline bool own_head[ max_trailers ] = {};
     inline uint32_t carry_brake_frames = 0;
     inline uint32_t carry_frames = 0;
