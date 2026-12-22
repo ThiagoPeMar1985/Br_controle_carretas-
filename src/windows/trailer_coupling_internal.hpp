@@ -176,6 +176,7 @@ namespace br_carretas
     void hk_detach_dispatch( void*, uint8_t, uint64_t );
     void hk_detach_dispatch_raw( void*, uint8_t, uint64_t );
     uint8_t hk_lamp_mask( void*, uint8_t );
+    uint64_t lamp_propagate_thunk_address();
     void hk_apply_cables( void*, void*, int, int, int );
     void hk_set_lines( void*, uint8_t, uint8_t );
     void hk_hose_update( void*, void* );

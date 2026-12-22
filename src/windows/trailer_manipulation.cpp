@@ -457,6 +457,7 @@ namespace br_carretas
         cam_set_target_hook.reset();
         cam_update_hook.reset();
         lamp_mask_hook.reset();
+        lamp_propagate_hook.reset();
         trailer_dtor_hook.reset();
         apply_cables_hook.reset();
         set_lines_hook.reset();
@@ -550,6 +551,48 @@ namespace br_carretas
                 rec != nullptr ? rec->ExceptionCode : 0u, where );
         }
         return EXCEPTION_EXECUTE_HANDLER;
+    }
+
+    // 313 - reescreve por frame a flag de estacionada e o registro do obstáculo
+    // nas carretas soltas — algo limpa o estado durante os engates
+    void parked_flag_rewrite_update()
+    {
+        for ( uint32_t i = 0; i < max_trailers && canon[ i ] != nullptr; ++i )
+        {
+            void* t = canon[ i ];
+            if ( !readable_ptr( t ) || !is_trailer_obj( t ) || joint( t ) != nullptr ) continue;
+            if ( !is_detached( t ) && !is_plugin_detached( t ) ) continue;
+
+            static uint64_t prov_log_until = 0;
+            if ( GetTickCount64() >= prov_log_until )
+            {
+                prov_log_until = GetTickCount64() + 2000;
+                void* prov = find_trailer_provider( t );
+                void* ancora = prov != nullptr && plausible_vfunc( prov, 0x28 / 8 )
+                    ? vcall< void* __fastcall( void* ) >( prov, 0x28 / 8 ) : nullptr;
+                hook_xform_t xf{};
+                const bool tem_pos = hook_world( t, xf );
+                CCore::g_instance->info(
+                    "obstaculo: c{} t={:p} provider={:p} ancora={:p} pos=({:.1f}, {:.1f})",
+                    i, t, prov, ancora,
+                    tem_pos ? xf.pos.x : 0.f, tem_pos ? xf.pos.z : 0.f );
+            }
+
+            if ( prism::offsets::field< void* >( t, prism::offsets::trailer_parked_state ) != nullptr )
+            {
+                static uint64_t flag_log_until[ max_trailers ] = {};
+                if ( prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked ) == 0 &&
+                     GetTickCount64() >= flag_log_until[ i ] )
+                {
+                    flag_log_until[ i ] = GetTickCount64() + 2000;
+                    CCore::g_instance->info( "flag de estacionada c{} limpa - reescrevendo", i );
+                }
+                prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked ) = 1;
+                prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked_registered ) = 1;
+            }
+            if ( plausible_vfunc( t, 0x328 / 8 ) )
+                vcall< prism::physics_trailer_u_set_trailer_brace_fn >( t, 0x328 / 8, true );
+        }
     }
 
     // 084 - update por frame protegido
@@ -693,6 +736,7 @@ namespace br_carretas
             --lane_prune_frames;
         }
         if ( settings::g_settings.cargo_restore ) lane_sweep_containers();
+        // if ( settings::g_settings.cargo_restore ) parked_flag_rewrite_update();
         pt[ 3 ] = __rdtsc();
 
         bool any_loose = false;
@@ -2925,6 +2969,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &conn_mark_parked ), 279, "conn_mark_parked" );
             fn_index_add( fn_addr_of( &conn_reset ), 280, "conn_reset" );
             fn_index_add( fn_addr_of( &vigia_claims ), 308, "vigia_claims" );
+            fn_index_add( fn_addr_of( &parked_flag_rewrite_update ), 313, "parked_flag_rewrite_update" );
             fn_index_add( fn_addr_of( &trigger_native_sleep ), 105, "trigger_native_sleep" );
             fn_index_add( fn_addr_of( &update_sleep_release ), 106, "update_sleep_release" );
             return true;

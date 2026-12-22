@@ -89,7 +89,7 @@ namespace br_carretas
 
     void* attach_target = nullptr;
 
-    const float attach_gap_limit = 3.f;
+    const float attach_gap_limit = 8.f;
 
     // 167 - gira vetor por quaternion
     float3_t quat_rot( const quat_t& q, const float3_t& v )
@@ -313,6 +313,14 @@ namespace br_carretas
             slave_link_write( trailer, slave );
         }
 
+        if ( readable_ptr( trailer ) )
+        {
+            prism::offsets::field< uint8_t >( trailer, prism::offsets::trailer_lines_gate ) = 1;
+        }
+        if ( parent != nullptr && readable_ptr( parent ) )
+        {
+            prism::offsets::field< uint8_t >( parent, prism::offsets::trailer_lines_gate ) = 1;
+        }
         if ( set_lines_fn != nullptr )
         {
             set_lines_fn( trailer, 1, 1 );
@@ -532,7 +540,7 @@ namespace br_carretas
     {
         void* mgr = traffic_manager_global != nullptr ? *traffic_manager_global : nullptr;
         void* sub = mgr != nullptr ? prism::offsets::field< void* >( mgr, 0x2B30 ) : nullptr;
-        if ( sub != nullptr ) vcall< prism::vehicle_notify_decoupled_fn >( sub, 0x138 / 8 );
+        if ( sub != nullptr ) vcall< prism::vehicle_notify_decoupled_fn >( sub, 0x140 / 8 );
         if ( relink_anchors_fn != nullptr )
         {
             void* game_actor = CCore::g_instance->get_game_actor();
@@ -542,7 +550,7 @@ namespace br_carretas
                 relink_anchors_fn( reinterpret_cast< uint8_t* >( reg ) + 0xD8, 2 );
             }
         }
-        if ( sub != nullptr ) vcall< prism::vehicle_notify_decoupled_fn >( sub, 0x1E0 / 8 );
+        if ( sub != nullptr ) vcall< prism::vehicle_notify_decoupled_fn >( sub, 0x1E8 / 8 );
     }
 
     combo_hook_pos_fn* combo_hook_pos_fn_ptr = nullptr;
@@ -2189,6 +2197,17 @@ namespace br_carretas
             if ( lamp_mask_hook != nullptr )
             {
                 lamp_mask_hook->hook();
+            }
+        }
+        if ( const auto addr = validated_va( 0x140790DC0 ) )
+        {
+            lamp_propagate_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
+                "lamp_propagate", addr, lamp_propagate_thunk_address() );
+            if ( lamp_propagate_hook != nullptr )
+            {
+                lamp_propagate_hook->hook();
+                CCore::g_instance->info( "lamp_propagate hook ativo em {:p}",
+                    reinterpret_cast< void* >( addr ) );
             }
         }
         if ( const auto addr = validated_va( 0x1406359E0 ) )

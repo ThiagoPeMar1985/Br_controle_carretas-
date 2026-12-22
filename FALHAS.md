@@ -296,6 +296,26 @@ Sessão sem nenhum crash, mas o log ainda mostra:
   por `purecall_fake_vtbl` — a vfunc devolve nulo e o jogo pula o
   objeto sem disparar purecall.
 
+### a.1) RESOLVIDO — crash fatal 12:01:39 (21/12, jogo 1.62.4.2s)
+
+A atualização do jogo deslocou a região em **+0x1840** (provado em 3
+pontos: `0x1295554->0x1296D94`, `0x12959E2->0x1297222`,
+`0x12B85A0->0x12B9DE0`). A janela fixa do hook 140 (`0x1290000..0x1296000`)
+ficou velha: os pontos saíram dela, o hook passou a devolver `nullptr`
+e o jogo desreferenciou o retorno (`mov rdx,[rax]` em `0x1297225`,
+rax=0/rcx=0 no dump) — AV fatal 1,4s após o desatrelar do T2.
+
+- Correção: janela deslocada para `0x1291840..0x1297840` (mesma
+  cobertura, mesmo shift). O retorno volta a ser `&purecall_fake`:
+  o jogo carrega a vtable do fantasma, chama a vfunc 1, recebe 0 e
+  as comparações de tipo (`0x3000/0x7000/0xF000/0x17000`) caem fora.
+- Lição: o caminho de reparo documentado acima (trocar o vptr do
+  binding) NÃO cobre o ponto `0x1297222` — esse leitor usa o RETORNO
+  da vfunc 8 como objeto (`mov rcx,rax; mov rdx,[rax]`); devolver nulo
+  por qualquer via crasha. O que salva é o hook 140 devolver o objeto
+  fantasma válido. Janelas fixas de RVA morrem a cada atualização do
+  jogo — conferir os pontos contra o exe novo a cada versão.
+
 ### b) custo "chain" oscilando 0.9–3.0 ms/frame
 
 - O slot "chain" mede `refresh_trailer_chain` (roda ~a cada 100ms).

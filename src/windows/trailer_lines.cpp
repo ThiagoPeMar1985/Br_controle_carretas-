@@ -153,6 +153,14 @@ namespace br_carretas
         rebuild_lines_hook->get_original< prism::vehicle_rebuild_lines_fn >()( front, trailer );
         slave_link_write( trailer, slave );
 
+        if ( readable_ptr( trailer ) )
+        {
+            prism::offsets::field< uint8_t >( trailer, prism::offsets::trailer_lines_gate ) = 1;
+        }
+        if ( front != nullptr && readable_ptr( front ) )
+        {
+            prism::offsets::field< uint8_t >( front, prism::offsets::trailer_lines_gate ) = 1;
+        }
         if ( set_lines_fn != nullptr )
         {
             set_lines_fn( trailer, 1, 1 );
@@ -455,6 +463,84 @@ namespace br_carretas
         return lamp_mask_hook->get_original< lamp_mask_setter_fn >()( self, mask );
     }
 
+    using lamp_propagate_fn = void __fastcall( void* /*node*/, uint32_t /*mask*/ );
+
+    // 161 - corpo do gancho: propaga a mascara de luzes pela corrente e corta
+    // a alimentacao na primeira ligacao sem junta (aresta desligada)
+    void __fastcall hk_lamp_propagate( void* node, uint32_t mask )
+    {
+        if ( !settings::g_settings.cargo_restore || !expected_build() ||
+             !is_trailer_obj( node ) )
+        {
+            lamp_propagate_hook->get_original< lamp_propagate_fn >()( node, mask );
+            return;
+        }
+        bool cut = mask == 0;
+        uint32_t guard = 0;
+        for ( void* t = node; t != nullptr && is_trailer_obj( t ) && guard++ < max_trailers * 2; )
+        {
+            const bool jointed = prism::offsets::field< void* >(
+                t, prism::offsets::trailer_physics_joint ) != nullptr;
+            if ( !jointed ) cut = true;
+            prism::offsets::field< uint32_t >( t, prism::offsets::trailer_lamp_mask ) = cut ? 0u : mask;
+            void* next = prism::offsets::field< void* >( t, prism::offsets::trailer_slave );
+            if ( next == t ) break;
+            t = next;
+        }
+    }
+
+    // thunk do propagador: preserva registradores, alinha a pilha e desliga
+    // a flag AC antes de chamar o corpo do gancho (o jogo chama com AC armado)
+    uint64_t lamp_propagate_thunk_address()
+    {
+        static uint64_t thunk = 0;
+        if ( thunk != 0 ) return thunk;
+        uint8_t code[ 128 ] = {};
+        uint32_t n = 0;
+        const auto emit = [ & ]( const uint8_t b ) { code[ n++ ] = b; };
+        emit( 0x55 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0xE5 );
+        emit( 0x48 ); emit( 0x83 ); emit( 0xEC ); emit( 0x60 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0x44 ); emit( 0x24 ); emit( 0x00 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0x4C ); emit( 0x24 ); emit( 0x08 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0x54 ); emit( 0x24 ); emit( 0x10 );
+        emit( 0x4C ); emit( 0x89 ); emit( 0x44 ); emit( 0x24 ); emit( 0x18 );
+        emit( 0x4C ); emit( 0x89 ); emit( 0x4C ); emit( 0x24 ); emit( 0x20 );
+        emit( 0x4C ); emit( 0x89 ); emit( 0x54 ); emit( 0x24 ); emit( 0x28 );
+        emit( 0x4C ); emit( 0x89 ); emit( 0x5C ); emit( 0x24 ); emit( 0x30 );
+        emit( 0x9C );
+        emit( 0x58 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0x44 ); emit( 0x24 ); emit( 0x38 );
+        emit( 0x25 ); emit( 0xFF ); emit( 0xFF ); emit( 0xFB ); emit( 0xFF );
+        emit( 0x50 );
+        emit( 0x9D );
+        emit( 0x48 ); emit( 0xB8 );
+        const uint64_t impl = reinterpret_cast< uint64_t >( &hk_lamp_propagate );
+        std::memcpy( code + n, &impl, sizeof( impl ) );
+        n += static_cast< uint32_t >( sizeof( impl ) );
+        emit( 0xFF ); emit( 0xD0 );
+        emit( 0x48 ); emit( 0x8B ); emit( 0x44 ); emit( 0x24 ); emit( 0x38 );
+        emit( 0x50 );
+        emit( 0x9D );
+        emit( 0x48 ); emit( 0x8B ); emit( 0x44 ); emit( 0x24 ); emit( 0x00 );
+        emit( 0x48 ); emit( 0x8B ); emit( 0x4C ); emit( 0x24 ); emit( 0x08 );
+        emit( 0x48 ); emit( 0x8B ); emit( 0x54 ); emit( 0x24 ); emit( 0x10 );
+        emit( 0x4C ); emit( 0x8B ); emit( 0x44 ); emit( 0x24 ); emit( 0x18 );
+        emit( 0x4C ); emit( 0x8B ); emit( 0x4C ); emit( 0x24 ); emit( 0x20 );
+        emit( 0x4C ); emit( 0x8B ); emit( 0x54 ); emit( 0x24 ); emit( 0x28 );
+        emit( 0x4C ); emit( 0x8B ); emit( 0x5C ); emit( 0x24 ); emit( 0x30 );
+        emit( 0x48 ); emit( 0x89 ); emit( 0xEC );
+        emit( 0x5D );
+        emit( 0xC3 );
+        void* mem = VirtualAlloc( nullptr, sizeof( code ), MEM_COMMIT | MEM_RESERVE,
+            PAGE_EXECUTE_READWRITE );
+        if ( mem == nullptr ) return 0;
+        std::memcpy( mem, code, n );
+        FlushInstructionCache( GetCurrentProcess(), mem, n );
+        thunk = reinterpret_cast< uint64_t >( mem );
+        return thunk;
+    }
+
 
     // 162 - hook: cabos/mangueiras do engate
     void __fastcall hk_apply_cables( void* truck, void* trailer, int unused, int mode, int zero )
@@ -752,6 +838,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &lamp_ctx_sweep ), 158, "lamp_ctx_sweep" );
             fn_index_add( fn_addr_of( &light_watch_tick ), 159, "light_watch_tick" );
             fn_index_add( fn_addr_of( &hk_lamp_mask ), 160, "hk_lamp_mask" );
+            fn_index_add( fn_addr_of( &hk_lamp_propagate ), 161, "hk_lamp_propagate" );
 
             fn_index_add( fn_addr_of( &hk_apply_cables ), 162, "hk_apply_cables" );
             fn_index_add( fn_addr_of( &hk_set_lines ), 163, "hk_set_lines" );

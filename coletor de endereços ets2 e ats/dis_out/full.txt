@@ -1,0 +1,194 @@
+
+########## set_lines 0x140863a60 .. 0x140863b43 (0xe3 bytes) ##########
+0x140863a6f  cmp      dl, byte ptr [rcx + 0xe5d]  ; [obj+0xe5d]
+0x140863a80  mov      rax, qword ptr [rcx + 0xe70]  ; [obj+0xe70]
+0x140863a8f  mov      rsi, qword ptr [rcx + 0xe68]  ; [obj+0xe68]
+0x140863ab7  lea      r12, [rip + 0x15ea9da]  ; rip->0x141e4e498
+0x140863acb  movss    xmm6, dword ptr [rip + 0x1d1462d]  ; rip->0x142578100
+0x140863ad8  movss    xmm7, dword ptr [rip + 0x1d10978]  ; rip->0x142574458
+0x140863ae5  cmp      byte ptr [rdi + 0xe5e], r13b  ; [obj+0xe5e]
+0x140863afd  call     qword ptr [rax + 8]
+0x140863b34  mov      byte ptr [rdi + 0xe5d], r14b  ; [obj+0xe5d]
+
+########## notify_dec 0x140863bd0 .. 0x140863cab (0xdb bytes) ##########
+0x140863bd4  cmp      byte ptr [rcx + 0xe5e], 0  ; [obj+0xe5e]
+0x140863be1  mov      r8, qword ptr [rip + 0x2eb3580]  ; rip->0x143717168
+0x140863bfe  mov      rbx, qword ptr [rcx + 0xe68]  ; [obj+0xe68]
+0x140863c05  mov      qword ptr [rcx + 0xe88], 0x3d090  ; [obj+0xe88]
+0x140863c10  mov      rax, qword ptr [rcx + 0xe70]  ; [obj+0xe70]
+0x140863c2a  lea      rsi, [rip + 0x15ea867]  ; rip->0x141e4e498
+0x140863c36  movss    xmm6, dword ptr [rip + 0x1d11aaa]  ; rip->0x1425756e8
+0x140863c43  movss    xmm7, dword ptr [rip + 0x1d107dd]  ; rip->0x142574428
+0x140863c66  call     qword ptr [rdx + 0xc8]
+0x140863c75  call     qword ptr [rax + 0xe0]
+0x140863c84  mov      r8, qword ptr [rip + 0x2eb34dd]  ; rip->0x143717168
+0x140863c8b  jmp      0x140863c50
+
+########## apply_cables 0x140865d30 .. 0x140865da2 (0x72 bytes) ##########
+0x140865d46  mov      dword ptr [rcx + 0xeb8], edi  ; [obj+0xeb8]
+0x140865d64  call     0x140865db0
+0x140865d82  mov      dword ptr [rcx + 0xeb8], edi  ; [obj+0xeb8]
+0x140865d88  jmp      0x140865d54
+0x140865d8d  call     0x140865db0
+
+########## pair_unpair 0x140865db0 .. 0x140866b32 (0xd82 bytes) ##########
+0x140865dd7  lea      rcx, [rip + 0x15f5f72]  ; rip->0x141e5bd50
+0x140865de2  call     0x14065c530
+0x140865dfb  jmp      0x140865dff
+0x140865e07  mov      rax, qword ptr [rip + 0x25810a2]  ; rip->0x142de6eb0
+0x140865e15  movaps   xmm0, xmmword ptr [rip + 0x1d0fb64]  ; rip->0x142575980
+0x140865e4c  call     qword ptr [rax + 0x118]
+0x140865e86  mov      rax, qword ptr [rip + 0x2581023]  ; rip->0x142de6eb0
+0x140865eb7  lea      rax, [rip + 0x19bc77a]  ; rip->0x142222638
+0x140865ed7  call     0x14012de60
+0x140865ee0  lea      rcx, [rip + 0x1ab09a9]  ; rip->0x142316890 "[trailer_cables] Trailer cables accessory defined, but model instance not initialized on vehicle with chassis: '%s'!"
+0x140865ee7  call     0x1400ffcc0
+0x140865eec  jmp      0x140866b14
+0x140865f7e  lea      rax, [rip + 0x19bc6b3]  ; rip->0x142222638
+0x140865fca  call     0x14012de60
+0x140865fe2  lea      rax, [rip + 0x19bd617]  ; rip->0x142223600
+0x140866003  call     0x1400f44f0
+0x14086600c  lea      rcx, [rip + 0x1ab08fd]  ; rip->0x142316910
+0x140866017  call     0x1400ffcc0
+0x14086601c  jmp      0x14086676d
+0x140866026  movaps   xmm0, xmmword ptr [rip + 0x1d0f953]  ; rip->0x142575980
+0x140866044  jmp      0x140866071
+0x14086605c  call     0x141618fc0
+0x140866066  lea      rax, [rip + 0x19bc5cb]  ; rip->0x142222638
+0x14086608e  call     0x1413d24c0
+0x1408660f2  movaps   xmm0, xmmword ptr [rip + 0x1d0f887]  ; rip->0x142575980
+0x140866116  mov      rax, qword ptr [rip + 0x2580d8b]  ; rip->0x142de6ea8
+0x140866132  call     qword ptr [rax + 0x118]
+0x140866140  call     0x14077c800
+0x140866186  call     0x141618fc0
+0x1408661a6  call     0x1413d24c0
+0x1408661c9  jmp      0x1408662b2
+0x1408661ea  call     0x141618fc0
+0x140866217  jmp      0x1408662b2
+0x140866240  jmp      0x140866266
+0x140866258  call     0x141618fc0
+0x14086627c  call     0x1413d24c0
+0x1408662c3  cmp      qword ptr [rbx + 0xec0], r15  ; [obj+0xec0]
+0x1408662d7  call     0x140864ad0
+0x1408662e2  call     0x140865350
+0x1408662e7  jmp      0x1408662f0
+0x1408662eb  call     0x140864ad0
+0x1408662f0  mov      rax, qword ptr [rbx + 0xec0]  ; [obj+0xec0]
+0x140866301  mov      rdi, qword ptr [rbx + 0xef0]  ; [obj+0xef0]
+0x140866308  jmp      0x14086630d
+0x140866312  call     0x141d55458
+0x14086631a  call     0x140ac31f0
+0x14086632c  call     0x140629210
+0x1408663df  call     0x1413d19a0
+0x14086641f  call     0x1413d19a0
+0x140866427  call     0x140ac3440
+0x14086643e  call     0x1414040b0
+0x140866458  call     0x141404230
+0x140866496  call     0x1414040b0
+0x1408664b3  call     0x141404230
+0x1408664df  mov      rax, qword ptr [rip + 0x2567a92]  ; rip->0x142dcdf78
+0x1408664f7  call     0x140625d10
+0x14086651f  mov      rax, qword ptr [rip + 0x2567a5a]  ; rip->0x142dcdf80
+0x140866537  jmp      0x14086654a
+0x14086655c  call     0x140629ef0
+0x140866561  jmp      0x1408665d8
+0x14086656d  mov      rax, qword ptr [rip + 0x2567a04]  ; rip->0x142dcdf78
+0x140866585  call     0x140625d10
+0x1408665ad  mov      rax, qword ptr [rip + 0x25679cc]  ; rip->0x142dcdf80
+0x1408665c5  jmp      0x1408665d8
+0x140866602  call     qword ptr [rax + 0x18]
+0x140866648  call     qword ptr [rax]
+0x14086664f  jmp      0x140866768
+0x140866660  call     qword ptr [rax]
+0x140866662  jmp      0x140866768
+0x14086667a  lea      rsi, [rip + 0x19bcf7f]  ; rip->0x142223600
+0x1408666ab  call     0x1400f44f0
+0x1408666dd  call     0x1400f44f0
+0x1408666e7  lea      rcx, [rip + 0x1ab02b2]  ; rip->0x1423169a0
+0x1408666ee  jmp      0x14086675f
+0x140866716  call     0x14012de60
+0x14086672e  lea      rax, [rip + 0x19bcecb]  ; rip->0x142223600
+0x14086674f  call     0x1400f44f0
+0x140866758  lea      rcx, [rip + 0x1ab02d1]  ; rip->0x142316a30 "[trailer_cables] Trailer cables accessory defined in '%s' is missing locator: '%s', cable won't be created!"
+0x140866763  call     0x1400ffc90
+0x1408667cd  mov      rax, qword ptr [rip + 0x25806e4]  ; rip->0x142de6eb8
+0x1408667e5  jmp      0x1408667f8
+0x140866816  mov      rax, qword ptr [rip + 0x25806a3]  ; rip->0x142de6ec0
+0x140866831  jmp      0x140866844
+0x140866847  call     0x14077c800
+0x140866880  mov      rax, qword ptr [rip + 0x2580631]  ; rip->0x142de6eb8
+0x140866898  jmp      0x1408668ab
+0x1408668d0  mov      rax, qword ptr [rip + 0x25805e9]  ; rip->0x142de6ec0
+0x1408668e8  jmp      0x1408668fb
+0x140866919  mov      rax, qword ptr [rip + 0x2580660]  ; rip->0x142de6f80
+0x140866960  mov      rax, qword ptr [rip + 0x2580551]  ; rip->0x142de6eb8
+0x14086697c  jmp      0x140866a57
+0x1408669b0  mov      rax, qword ptr [rip + 0x2580501]  ; rip->0x142de6eb8
+0x1408669c8  jmp      0x1408669db
+0x140866a00  mov      rax, qword ptr [rip + 0x25804b9]  ; rip->0x142de6ec0
+0x140866a18  jmp      0x14086692e
+0x140866a32  jmp      0x14086692e
+0x140866a4f  jmp      0x140866a54
+0x140866a71  mov      rax, qword ptr [rip + 0x2580448]  ; rip->0x142de6ec0
+0x140866a89  jmp      0x140866aac
+
+########## cable_free_a 0x1408652f0 .. 0x140865349 (0x59 bytes) ##########
+0x1408652f9  lea      rdx, [rcx + 0xec8]  ; [obj+0xec8]
+0x140865300  mov      rcx, qword ptr [rip + 0x2eb1e61]  ; rip->0x143717168
+0x14086530e  call     0x1416873a0
+0x140865313  mov      rcx, qword ptr [rip + 0x2eb1e4e]  ; rip->0x143717168
+0x14086531a  mov      rdx, qword ptr [rbx + 0xec0]  ; [obj+0xec0]
+0x140865321  mov      qword ptr [rbx + 0xed8], 0  ; [obj+0xed8]
+0x140865333  call     0x141687150
+0x140865338  mov      qword ptr [rbx + 0xec0], 0  ; [obj+0xec0]
+
+########## cable_free_b 0x140865a50 .. 0x140865aa9 (0x59 bytes) ##########
+0x140865a59  lea      rdx, [rcx + 0xef8]  ; [obj+0xef8]
+0x140865a60  mov      rcx, qword ptr [rip + 0x2eb1701]  ; rip->0x143717168
+0x140865a6e  call     0x1416873a0
+0x140865a73  mov      rcx, qword ptr [rip + 0x2eb16ee]  ; rip->0x143717168
+0x140865a7a  mov      rdx, qword ptr [rbx + 0xef0]  ; [obj+0xef0]
+0x140865a81  mov      qword ptr [rbx + 0xf08], 0  ; [obj+0xf08]
+0x140865a93  call     0x141687150
+0x140865a98  mov      qword ptr [rbx + 0xef0], 0  ; [obj+0xef0]
+
+########## cable_build 0x140865a30 .. 0x140865aa9 (0x79 bytes) ##########
+0x140865a35  lea      rcx, [rip + 0x19bd6c4]  ; rip->0x142223100
+0x140865a3c  call     0x1400fed90
+0x140865a59  lea      rdx, [rcx + 0xef8]  ; [obj+0xef8]
+0x140865a60  mov      rcx, qword ptr [rip + 0x2eb1701]  ; rip->0x143717168
+0x140865a6e  call     0x1416873a0
+0x140865a73  mov      rcx, qword ptr [rip + 0x2eb16ee]  ; rip->0x143717168
+0x140865a7a  mov      rdx, qword ptr [rbx + 0xef0]  ; [obj+0xef0]
+0x140865a81  mov      qword ptr [rbx + 0xf08], 0  ; [obj+0xf08]
+0x140865a93  call     0x141687150
+0x140865a98  mov      qword ptr [rbx + 0xef0], 0  ; [obj+0xef0]
+
+########## hose_geom 0x140865ba0 .. 0x140865ca2 (0x102 bytes) ##########
+0x140865bc0  cmp      qword ptr [rdi + 0xea0], 0  ; [obj+0xea0]
+0x140865bce  movaps   xmm0, xmmword ptr [rip + 0x1d0fdab]  ; rip->0x142575980
+0x140865c0e  call     qword ptr [rax + 0xe8]
+0x140865c24  call     qword ptr [rax + 0xe8]
+0x140865c2a  mov      rbx, qword ptr [rdi + 0xe98]  ; [obj+0xe98]
+0x140865c31  mov      rax, qword ptr [rdi + 0xea0]  ; [obj+0xea0]
+0x140865c4e  call     0x140ac50d0
+0x140865c53  mov      rcx, qword ptr [rdi + 0xea0]  ; [obj+0xea0]
+0x140865c5e  mov      rax, qword ptr [rdi + 0xe98]  ; [obj+0xe98]
+0x140865c85  jmp      0x140865bc0
+
+########## rebuild_lines 0x140866bf0 .. 0x140866dae (0x1be bytes) ##########
+0x140866c05  call     0x1408652f0
+0x140866c0d  call     0x140865a50
+0x140866c12  lea      rcx, [rsi + 0xe90]  ; [obj+0xe90]
+0x140866c19  call     0x1400f63e0
+0x140866c44  call     0x140866ee0
+0x140866c54  jmp      0x140866c6e
+0x140866c71  call     0x140866ee0
+0x140866c98  mov      rax, qword ptr [rip + 0x25802e1]  ; rip->0x142de6f80
+0x140866cae  jmp      0x140866d54
+0x140866cde  mov      rax, qword ptr [rip + 0x25801d3]  ; rip->0x142de6eb8
+0x140866cf6  jmp      0x140866d09
+0x140866d27  mov      rax, qword ptr [rip + 0x2580192]  ; rip->0x142de6ec0
+0x140866d41  jmp      0x140866d54
+0x140866d5e  call     0x140866bf0
+0x140866d85  mov      rax, qword ptr [rip + 0x2580124]  ; rip->0x142de6eb0

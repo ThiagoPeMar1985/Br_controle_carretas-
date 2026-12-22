@@ -87,7 +87,7 @@ namespace br_carretas
         // 024 - estado do jogo (dado: 2 = no mundo)
         { 0x143051820, 0x1432a5670, nullptr, 0 },
         // 025 - cvar g_trailer_cables_mode (dado)
-        { 0x142D485C0, 0x142dabfa8, nullptr, 0 },
+        { 0x142D485C0, 0x142dabfa0, nullptr, 0 },
         // 026 - cvar de settle do engate (dado)
         { 0x142D48200, 0x142dabbe0, nullptr, 0 },
         // 027 - bloco de parâmetros de evento (dado)
@@ -131,8 +131,8 @@ namespace br_carretas
         { 0x14064B7EF, 0x1406406ef, ( const uint8_t* )"\x48\x8b\x8b\x80\x15\x00\x00\x0f\xb6\x93\x64\x07\x00\x00\x48\x8b\x01\xff\x90\x88", 20 },
         // 256 - retorno do broadcast de freio forçado (+0x188)
         { 0x14064B806, 0x140640706, ( const uint8_t* )"\x0f\x28\x7c\x24\x50\x44\x0f\x28\x44\x24\x40\x48\x83\xc4\x70\x5b\xc3\xcc\xcc\xcc", 20 },
-        // 257 - cvar g_traffic (dado - candidato, sem nome confirmado)
-        { 0x142D45500, 0x142da8da8, nullptr, 0 },
+        // 257 - cvar g_traffic (dado)
+        { 0x142D45500, 0x142da8da0, nullptr, 0 },
         // 266 - phys_link - link físico (recusa ciclo)
         { 0x140919680, 0x1412bfba0, ( const uint8_t* )"\x48\x89\x5c\x24\x10\x57\x48\x83\xec\x40\x48\x8b\xfa\x48\x8b\xd9\x48\x85\xd2\x74", 20 },
         // 267 - joint_walk - caminhada de juntas (auto-recursiva)
@@ -381,6 +381,7 @@ namespace br_carretas
     inline std::shared_ptr< CFunctionHook > cam_set_target_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > cam_update_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > lamp_mask_hook = nullptr;
+    inline std::shared_ptr< CFunctionHook > lamp_propagate_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trailer_dtor_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > set_lines_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > apply_cables_hook = nullptr;

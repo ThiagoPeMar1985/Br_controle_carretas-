@@ -35,6 +35,7 @@ cmake --build build --config Release --target br_controle_de_carretas
 Install: copy `build/Release/br_controle_de_carretas.dll` to
 `<ETS2>/bin/win_x64/plugins/` — on this machine
 `D:\Steam\steamapps\common\Euro Truck Simulator 2\bin\win_x64\plugins`.
+**Sempre instalar logo após o build (ordem do usuário): todo build sai instalado.**
 Game log: `C:\Users\PC\Documents\Euro Truck Simulator 2\game.log.txt`.
 
 Caution: `build/` keeps absolute paths in CMakeCache — after copying/moving the

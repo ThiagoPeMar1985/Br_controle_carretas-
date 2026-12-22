@@ -1956,7 +1956,7 @@ namespace br_carretas
             }
         }
         if ( rva >= 0x927C60 && rva < 0x927CBF ) return &purecall_fake;
-        if ( rva >= 0x1290000 && rva < 0x1296000 ) return &purecall_fake;
+        if ( rva >= 0x1291840 && rva < 0x1297840 ) return &purecall_fake;
         if ( rva >= 0x12B0000 && rva < 0x12C0000 ) return &purecall_fake;
         return nullptr;
     }

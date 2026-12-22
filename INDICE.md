@@ -6,12 +6,12 @@ crashar ou falhar, o número diz exatamente qual função é, sem ambiguidade.
 | Arquivo | Faixa |
 |---------|-------|
 | src/windows/trailer_shared.hpp | 001–064, 236–271 |
-| src/windows/trailer_manipulation.cpp | 065–107, 277–280, 308 |
+| src/windows/trailer_manipulation.cpp | 065–107, 277–280, 308, 313 |
 | src/windows/trailer_steering.cpp | 108–114 |
 | src/windows/trailer_loadunload.cpp | 115–118 |
 | src/windows/trailer_loadstate.cpp | 119–143, 235, 274–276 |
 | src/windows/trailer_oficina.cpp | 144–145 |
-| src/windows/trailer_loadgame.cpp | 146–147 |
+| src/windows/trailer_loadgame.cpp | 146–147, 309–310 |
 | src/windows/trailer_lines.cpp | 148–165 |
 | src/windows/trailer_garage.cpp | 166 |
 | src/windows/trailer_coupling.cpp | 167–197, 273 |
@@ -206,6 +206,8 @@ de bytes; se não bater no exe, aquele recurso desliga sozinho:
 |----|--------|-------|
 | 146 | `load_game_active` | jogo está carregando (fora do mundo) |
 | 147 | `load_game_update` | por tick: detecta fim de load e zera o estado do mundo antigo |
+| 309 | `capture_world_identity` | guarda cavalo + carretas rastreadas (assinatura +0xA0/+0x150) ao sair do mundo |
+| 310 | `world_unchanged` | mundo sobreviveu = mesmos objetos vivos; pausa/ida ao menu sem load não zera o estado |
 
 ## src/windows/trailer_lines.cpp
 
@@ -280,6 +282,7 @@ de bytes; se não bater no exe, aquele recurso desliga sozinho:
 | 279 | `conn_mark_parked` | trailer_manipulation.cpp | marca na tabela um claim escrito fora do commit |
 | 280 | `conn_reset` | trailer_manipulation.cpp | zera a tabela de conexões (reset de estado) |
 | 308 | `vigia_claims` | trailer_manipulation.cpp | vigia dos claims por frame: elo nosso que o jogo cortou volta uma vez; 3 cortes seguidos = registra conflito e para de reescrever |
+| 313 | `parked_flag_rewrite_update` | reescreve por frame a flag de estacionada + o registro do obstáculo nas carretas soltas; loga quando encontra a flag limpa |
 
 ## src/windows/trailer_camera.cpp
 

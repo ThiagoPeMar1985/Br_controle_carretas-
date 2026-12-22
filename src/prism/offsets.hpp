@@ -60,6 +60,7 @@ namespace br_carretas::prism::offsets
     constexpr uint32_t trailer_lamp_mask = 0x02A0; // byte, bit 0 = lamp feed on
     constexpr uint32_t trailer_light_ctx = 0x0110; // light-source context object*, +0x18 = owner vehicle
     constexpr uint32_t trailer_lines_connected = 0x0E5D; // byte, 1 = hoses drawn
+    constexpr uint32_t trailer_lines_gate = 0x0E5E; // byte, 1 = cable display allowed on this vehicle
     constexpr uint32_t trailer_leg_up = 0x1254; // stale - unused; post-1.62.4 the legs pose lives at +0x123C/+0x1240 floats
     constexpr uint32_t trailer_gear_lever = 0x0FD0; // byte, 0 = gear handle in "down" position
 

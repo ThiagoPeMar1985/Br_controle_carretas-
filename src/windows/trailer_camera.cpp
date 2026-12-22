@@ -30,7 +30,6 @@ namespace br_carretas
         std::atomic< void* > camera_anchor_request{ nullptr };
         std::atomic< bool > camera_anchor_override{ false };
         std::atomic< bool > camera_anchor_restore{ false };
-        std::atomic< bool > camera_recompute_pending{ false };
     }
 
     // 198 - hook: tira carreta sem junta da âncora da câmera 2
@@ -82,7 +81,6 @@ namespace br_carretas
                 camera_anchor_request.store( towed, std::memory_order_release );
                 camera_anchor_override.store( false, std::memory_order_release );
                 camera_anchor_restore.store( true, std::memory_order_release );
-                camera_recompute_pending.store( true, std::memory_order_release );
                 CCore::g_instance->info( "cam: stale solo pin released - towing {:p}", towed );
             }
         }
@@ -93,19 +91,7 @@ namespace br_carretas
         }
         else if ( restore_anchor && anchor != requested_anchor )
         {
-            if ( cam_set_target_hook != nullptr && plausible_vfunc( cam, 31 ) )
-            {
-                cam_set_target_hook->get_original< cam_set_target_fn >()( cam, requested_anchor );
-            }
-            else
-            {
-                anchor = requested_anchor;
-            }
-        }
-        if ( camera_recompute_pending.exchange( false, std::memory_order_acq_rel ) &&
-             plausible_vfunc( cam, 14 ) )
-        {
-            vcall< cam_recompute_fn >( cam, 14, uint8_t( 1 ) );
+            anchor = requested_anchor;
         }
         if ( anchor != nullptr && !is_trailer_obj( anchor ) ) anchor = nullptr;
         struct hidden_link { void* owner; void* slave; };
@@ -274,8 +260,6 @@ namespace br_carretas
         static bool override_active = false;
         static float saved_zoom_min = 0.0f;
         static float zoom_dist = -1.0f;
-        static uint32_t last_det_recs = 0;
-        static uint32_t last_jointless = 0;
         static bool was_detached = false;
         static uint32_t solo_settle = 0;
         static void* last_forced_anchor = reinterpret_cast< void* >( ~0ull );
@@ -350,28 +334,13 @@ namespace br_carretas
         if ( any_detached )
         {
 
-            uint32_t det_recs_now = 0;
-            for ( const void* d : detached_trailers ) if ( d != nullptr ) ++det_recs_now;
-            uint32_t jointless_now = 0;
-            for ( uint32_t i = 0; i < trailer_count; ++i )
-                if ( trailers[ i ] != nullptr && joint( trailers[ i ] ) == nullptr ) ++jointless_now;
-            const bool set_changed = !was_detached || det_recs_now != last_det_recs ||
-                jointless_now != last_jointless;
-
             const bool anchor_changed = last_forced_anchor != chain_head;
             camera_anchor_request.store( chain_head, std::memory_order_release );
             camera_anchor_override.store( true, std::memory_order_release );
-
-            if ( anchor_changed || ( set_changed && chain_head != nullptr ) )
-            {
-                camera_recompute_pending.store( true, std::memory_order_release );
-            }
             if ( anchor_changed )
                 CCore::g_instance->info( "cam: anchor -> {:p} (live chain head)", chain_head );
             last_forced_anchor = chain_head;
             was_detached = true;
-            last_det_recs = det_recs_now;
-            last_jointless = jointless_now;
 
             if ( chain_head == nullptr )
             {
@@ -408,7 +377,6 @@ namespace br_carretas
             {
 
                 camera_anchor_restore.store( true, std::memory_order_release );
-                camera_recompute_pending.store( true, std::memory_order_release );
                 CCore::g_instance->info( "cam: restore native anchor {:p}", chain_head );
             }
             prism::offsets::field< float >( chase, 0x480 ) = saved_zoom_min;
@@ -416,8 +384,6 @@ namespace br_carretas
                 prism::offsets::field< float >( chase, 0x4DC );
             zoom_dist = -1.0f;
             solo_settle = 0;
-            last_det_recs = 0;
-            last_jointless = 0;
             was_detached = false;
 
             last_forced_anchor = reinterpret_cast< void* >( ~0ull );
