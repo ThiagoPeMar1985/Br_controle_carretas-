@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <tlhelp32.h>
 #include <intrin.h>
 #include <malloc.h>
 #include <utility>
@@ -460,6 +461,7 @@ namespace br_carretas
         // e a thread principal nao espera o acoplamento inteiro
         claim_lk.unlock();
         sever_parked_claims();
+        sanitize_pre_connect( trailer, parent, parent_is_truck );
         native_chain_call_active.store( true, std::memory_order_release );
         vcall< prism::physics_trailer_u_connect_fn >( trailer, prism::offsets::vfunc_connect,
             parent, vec, 0, parent_is_truck || parent_coupling != 0, slave_hook );
@@ -1152,6 +1154,7 @@ namespace br_carretas
             dn0 = *reinterpret_cast< void** >( static_cast< uint8_t* >( node ) + 0x68 );
             rg0 = *reinterpret_cast< void** >( static_cast< uint8_t* >( node ) + 0x210 );
         }
+        sanitize_phys_walk( node );
         const float r = chain_maint_hook->get_original< chain_maint_fn >()( node, arg );
         maint_calls.fetch_add( 1, std::memory_order_relaxed );
         const uint64_t now = GetTickCount64();
@@ -1220,7 +1223,7 @@ namespace br_carretas
         }
     }
 
-    // 181 - saneia a cadeia física (corta arestas mortas)
+    // 181 - saneia a cadeia física (corta arestas mortas e laços)
     void sanitize_phys_walk( void* trailer )
     {
         // o mesmo try-lock do slave: o render nunca espera a fisica
@@ -1232,17 +1235,35 @@ namespace br_carretas
         {
             truck = prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck );
         }
+        const bool loose = !is_trailer_obj( trailer );
         for ( int dir = 0; dir < 2; ++dir )
         {
             const uint32_t edge = dir == 0 ? 0x60 : 0x68;
-            uint32_t pd = 0;
+            void* seen[ max_trailers * 8 ];
+            uint32_t sn = 0;
             for ( void* cur = trailer;
-                  cur != nullptr && readable_ptr( cur ) && pd++ < max_trailers * 4; )
+                  cur != nullptr && readable_ptr( cur ) && sn < max_trailers * 8; )
             {
+                bool dup = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == cur ) { dup = true; break; }
+                if ( dup ) break;
+                seen[ sn++ ] = cur;
                 if ( is_trailer_obj( cur ) ) repair_lamp_ctx( cur );
                 void* next = prism::offsets::field< void* >( cur, edge );
-                if ( next == nullptr || next == cur ) break;
-                if ( !is_trailer_obj( next ) && next != truck &&
+                if ( next == nullptr ) break;
+                bool back = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == next ) { back = true; break; }
+                if ( back )
+                {
+                    CCore::g_instance->warning(
+                        "phys {}: elo cortado {:p} -> {:p} (laco)",
+                        edge == 0x60 ? "cima" : "baixo", cur, next );
+                    prism::offsets::field< void* >( cur, edge ) = nullptr;
+                    break;
+                }
+                if ( !loose && !is_trailer_obj( next ) && next != truck &&
                      !plausible_vfunc( next, 99 ) )
                 {
                     break;
@@ -1251,6 +1272,51 @@ namespace br_carretas
             }
         }
     }
+    // 318 - saneia as correntes slave antes do join: a recursao nativa
+    // estoura a pilha num laco e morre sem dump (o crash do engate)
+    void sanitize_pre_connect( void* trailer, void* parent, const bool parent_is_truck )
+    {
+        std::lock_guard< std::recursive_mutex > claim_lk( claim_write_mutex );
+        void* head = nullptr;
+        if ( auto* game_actor = CCore::g_instance->get_game_actor() )
+        {
+            head = prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_trailer );
+        }
+        const auto cut_cycles = []( void* root )
+        {
+            void* seen[ max_trailers * 4 ];
+            uint32_t sn = 0;
+            for ( void* cur = root; cur != nullptr && is_trailer_obj( cur ) && sn < max_trailers * 4; )
+            {
+                seen[ sn++ ] = cur;
+                void* next = readable_ptr( static_cast< uint8_t* >( cur ) + prism::offsets::trailer_slave )
+                    ? prism::offsets::field< void* >( cur, prism::offsets::trailer_slave ) : nullptr;
+                if ( next == nullptr ) return;
+                bool dup = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == next ) { dup = true; break; }
+                if ( dup || !is_trailer_obj( next ) )
+                {
+                    CCore::g_instance->warning( "pre-engate: elo cortado {:p} -> {:p} ({})",
+                        cur, next, dup ? "laco" : "morto" );
+                    prism::offsets::field< void* >( cur, prism::offsets::trailer_slave ) = nullptr;
+                    clear_claim_edge( cur );
+                    return;
+                }
+                cur = next;
+            }
+        };
+        cut_cycles( head );
+        cut_cycles( trailer );
+        if ( !parent_is_truck ) cut_cycles( parent );
+        sanitize_slave_walk( head );
+        sanitize_slave_walk( trailer );
+        if ( !parent_is_truck ) sanitize_slave_walk( parent );
+        sanitize_phys_walk( head );
+        sanitize_phys_walk( trailer );
+        if ( !parent_is_truck ) sanitize_phys_walk( parent );
+    }
+
     // 182 - hook: desengate vfunc 99 (saneia antes do teardown)
     void __fastcall hk_trailer_disconnect( void* trailer )
     {
@@ -1911,9 +1977,126 @@ namespace br_carretas
     using actor_teleport_fn = void __fastcall( void* /*actor*/, void* /*arg*/, uint8_t, uint8_t );
 
     // 194 - resolve/valida os endereços e instala os hooks
+    // 321 - desvio direto (helpers folha com jcc curto nao realocam em trampoline)
+    bool detour_code( void* target, const void* hk )
+    {
+        HANDLE frozen[ 64 ];
+        uint32_t nf = 0;
+        const DWORD self = GetCurrentThreadId();
+        const DWORD pid = GetCurrentProcessId();
+        if ( HANDLE snap = CreateToolhelp32Snapshot( TH32CS_SNAPTHREAD, 0 );
+             snap != INVALID_HANDLE_VALUE )
+        {
+            THREADENTRY32 te{ sizeof( te ) };
+            for ( BOOL ok = Thread32First( snap, &te ); ok; ok = Thread32Next( snap, &te ) )
+            {
+                if ( te.th32OwnerProcessID != pid || te.th32ThreadID == self || nf >= 64 ) continue;
+                if ( HANDLE th = OpenThread( THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID ) )
+                {
+                    if ( SuspendThread( th ) != static_cast< DWORD >( -1 ) ) frozen[ nf++ ] = th;
+                    else CloseHandle( th );
+                }
+            }
+            CloseHandle( snap );
+        }
+        auto* p = static_cast< uint8_t* >( target );
+        DWORD old = 0;
+        const bool ok = VirtualProtect( p, 14, PAGE_EXECUTE_READWRITE, &old );
+        if ( ok )
+        {
+            p[ 0 ] = 0xFF; p[ 1 ] = 0x25;
+            memset( p + 2, 0, 4 );
+            memcpy( p + 6, &hk, 8 );
+            VirtualProtect( p, 14, old, &old );
+            FlushInstructionCache( GetCurrentProcess(), p, 14 );
+        }
+        for ( uint32_t i = 0; i < nf; ++i )
+        {
+            ResumeThread( frozen[ i ] );
+            CloseHandle( frozen[ i ] );
+        }
+        return ok;
+    }
+
+    // 322..325 - andadores de elo com teto: a corrente ciclica congelava o jogo
+    void* __fastcall hk_node_up_root( void* node )
+    {
+        for ( uint32_t i = 0; node != nullptr && i < 64; ++i )
+        {
+            void* up = prism::offsets::field< void* >( node, 0x60 );
+            if ( up == nullptr ) return node;
+            node = up;
+        }
+        static uint32_t warned = 0;
+        if ( node != nullptr && warned++ < 8 )
+            CCore::g_instance->warning( "andador +0x60: laco limitado (raiz)" );
+        return node;
+    }
+
+    void* __fastcall hk_node_down_tail( void* node )
+    {
+        for ( uint32_t i = 0; node != nullptr && i < 64; ++i )
+        {
+            void* dn = prism::offsets::field< void* >( node, 0x68 );
+            if ( dn == nullptr ) return node;
+            node = dn;
+        }
+        static uint32_t warned = 0;
+        if ( node != nullptr && warned++ < 8 )
+            CCore::g_instance->warning( "andador +0x68: laco limitado (cauda)" );
+        return node;
+    }
+
+    bool __fastcall hk_node_up_has( void* node, void* target )
+    {
+        void* up = node != nullptr ? prism::offsets::field< void* >( node, 0x60 ) : nullptr;
+        for ( uint32_t i = 0; up != nullptr && i < 64; ++i )
+        {
+            if ( up == target ) return true;
+            up = prism::offsets::field< void* >( up, 0x60 );
+        }
+        return false;
+    }
+
+    bool __fastcall hk_node_down_has( void* node, void* target )
+    {
+        void* dn = node != nullptr ? prism::offsets::field< void* >( node, 0x68 ) : nullptr;
+        for ( uint32_t i = 0; dn != nullptr && i < 64; ++i )
+        {
+            if ( dn == target ) return true;
+            dn = prism::offsets::field< void* >( dn, 0x68 );
+        }
+        return false;
+    }
+
+    // 326 - instala os tetos nos andadores nativos de corrente
+    void install_chain_walk_bounds()
+    {
+        const struct { const char* name; const char* pat; const void* hk; } pats[] = {
+            { "chain_root_up", "48 8B 41 60 48 85 C0 74 08 48 8B C8 E9", reinterpret_cast< const void* >( &hk_node_up_root ) },
+            { "chain_tail_dn", "48 8B 41 68 48 85 C0 74 08 48 8B C8 E9", reinterpret_cast< const void* >( &hk_node_down_tail ) },
+            { "chain_up_has", "48 8B 41 60 48 85 C0 74 15 0F 1F 80 00 00 00 00 48 3B C2", reinterpret_cast< const void* >( &hk_node_up_has ) },
+            { "chain_dn_has", "48 8B 41 68 48 85 C0 74 15 0F 1F 80 00 00 00 00 48 3B C2", reinterpret_cast< const void* >( &hk_node_down_has ) },
+        };
+        for ( const auto& w : pats )
+        {
+            const uint64_t addr = memory::get_address_for_pattern( w.pat );
+            if ( addr == 0 )
+            {
+                CCore::g_instance->warning( "andador {} nao achado", w.name );
+                continue;
+            }
+            if ( detour_code( reinterpret_cast< void* >( addr ), w.hk ) )
+                CCore::g_instance->info( "andador {} protegido @ {:x}", w.name, addr );
+            else
+                CCore::g_instance->warning( "andador {}: desvio falhou @ {:x}", w.name, addr );
+        }
+    }
+
     bool resolve_native_fns()
     {
         if ( !expected_build() ) return false;
+        install_chain_walk_bounds();
 
         const auto set_towed_address = validated_va( 0x140642080 );
         const auto clear_detached_address = validated_va( 0x140874010 );
@@ -2632,6 +2815,13 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &coupling_register_channels ), 196, "coupling_register_channels" );
             fn_index_add( fn_addr_of( &coupling_install ), 197, "coupling_install" );
             fn_index_add( fn_addr_of( &orphan_teardown_tick ), 273, "orphan_teardown_tick" );
+            fn_index_add( fn_addr_of( &sanitize_pre_connect ), 318, "sanitize_pre_connect" );
+            fn_index_add( fn_addr_of( &detour_code ), 321, "detour_code" );
+            fn_index_add( fn_addr_of( &hk_node_up_root ), 322, "hk_node_up_root" );
+            fn_index_add( fn_addr_of( &hk_node_down_tail ), 323, "hk_node_down_tail" );
+            fn_index_add( fn_addr_of( &hk_node_up_has ), 324, "hk_node_up_has" );
+            fn_index_add( fn_addr_of( &hk_node_down_has ), 325, "hk_node_down_has" );
+            fn_index_add( fn_addr_of( &install_chain_walk_bounds ), 326, "install_chain_walk_bounds" );
             return true;
         }();
     }

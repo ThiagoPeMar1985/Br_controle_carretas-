@@ -333,6 +333,43 @@ namespace br_carretas
     static void* lu_inner[ max_trailers ] = {};
     static float lu_inner_pos[ max_trailers ][ 4 ] = {};
 
+    // 316 - higieniza as correntes de escravo por tick: laco ou elo para
+    // carreta morta/fora de classe = corte unico registrado
+    void chain_monitor()
+    {
+        if ( pending.kind != pending_kind::none ) return;
+        std::lock_guard< std::recursive_mutex > claim_lk( claim_write_mutex );
+        for ( uint32_t i = 0; i < max_trailers && canon[ i ] != nullptr; ++i )
+        {
+            void* visited[ max_trailers ] = {};
+            uint32_t visited_n = 0;
+            uint32_t depth = 0;
+            for ( void* cur = canon[ i ]; cur != nullptr && readable_ptr( cur ); )
+            {
+                void* slave = readable_ptr( reinterpret_cast< uint8_t* >( cur ) + prism::offsets::trailer_slave )
+                    ? prism::offsets::field< void* >( cur, prism::offsets::trailer_slave ) : nullptr;
+                if ( slave == nullptr ) break;
+                bool ciclo = false;
+                for ( uint32_t k = 0; k < visited_n; ++k )
+                {
+                    if ( visited[ k ] == slave ) { ciclo = true; break; }
+                }
+                const bool fora = !is_trailer_obj( slave );
+                const bool bad = slave == cur || ciclo || fora || ++depth > max_trailers;
+                if ( bad )
+                {
+                    prism::offsets::field< void* >( cur, prism::offsets::trailer_slave ) = nullptr;
+                    clear_claim_edge( cur );
+                    CCore::g_instance->info( "monitor: elo cortado em {:p} -> {:p} ({})",
+                        cur, slave, ciclo || slave == cur ? "laco" : fora ? "fora de classe" : "profundidade" );
+                    break;
+                }
+                visited[ visited_n++ ] = slave;
+                cur = slave;
+            }
+        }
+    }
+
     // 118 - por frame: vigia o respawn de carga e enfileira o restore
     void coupling_parked_update()
     {
@@ -343,6 +380,7 @@ namespace br_carretas
             queue_cmd( "g_trailer_cables_mode 3" );
             CCore::g_instance->info( "cabo: g_trailer_cables_mode 3 passado apos a entrega" );
         }
+        chain_monitor();
         workshop_respawn_update();
         garage_update();
 
@@ -696,6 +734,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &restore_parked ), 116, "restore_parked" );
             fn_index_add( fn_addr_of( &carry_set_brace ), 117, "carry_set_brace" );
             fn_index_add( fn_addr_of( &coupling_parked_update ), 118, "coupling_parked_update" );
+            fn_index_add( fn_addr_of( &chain_monitor ), 316, "chain_monitor" );
             fn_index_add( fn_addr_of( &loadunload_reset ), 306, "loadunload_reset" );
             return true;
         }();

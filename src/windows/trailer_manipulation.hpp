@@ -6,6 +6,8 @@
 
 namespace br_carretas
 {
+    void hang_watchdog_tick();
+
     // carretas desatreláveis individualmente - engate/desengate pelas vfuncs
     class CTrailerManipulation : public CWindow
     {
@@ -31,6 +33,7 @@ namespace br_carretas
         void render_options_tab() const;
         void render_license_tab() const;
         void render_logs_tab() const;
+        void render_debug_tab() const;
         void connect_trailer( uint32_t i ) const;
         void connect_trailer_to_truck( uint32_t i ) const;
         void disconnect_trailer( uint32_t i ) const;

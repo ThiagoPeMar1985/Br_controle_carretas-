@@ -618,6 +618,8 @@ namespace br_carretas
     alignas( 64 ) inline uint32_t sim_dead_frames = 0;
     alignas( 64 ) inline bool sim_hb_expected = false;
     alignas( 64 ) inline uint64_t sim_thread_id = 0;
+    alignas( 64 ) inline uint64_t ui_heartbeat = 0;
+    alignas( 64 ) inline uint64_t ui_thread_id = 0;
 
     // 050 - batimento do thread de física
     inline void pump_sim_heartbeat()

@@ -81,6 +81,41 @@ namespace br_carretas
         return -1;
     }
 
+    // as duas listas vivas: quem esta atrelado no cavalo, na ordem fisica
+    // real, e quem esta solto - o engate mira a lista, nao o indice canon
+    void* formation[ max_trailers ] = {};
+    uint32_t formation_n = 0;
+    void* parked_list[ max_trailers ] = {};
+    uint32_t parked_n = 0;
+
+    // 319 - reconstrói as duas listas pela corrente real (só leitura)
+    void rebuild_formation()
+    {
+        formation_n = 0;
+        parked_n = 0;
+        void* t = nullptr;
+        if ( auto* game_actor = CCore::g_instance->get_game_actor() )
+        {
+            t = prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_trailer );
+        }
+        while ( t != nullptr && readable_ptr( t ) && is_trailer_obj( t ) &&
+                joint( t ) != nullptr && formation_n < max_trailers )
+        {
+            bool dup = false;
+            for ( uint32_t k = 0; k < formation_n; ++k ) dup |= formation[ k ] == t;
+            if ( dup ) break;
+            formation[ formation_n++ ] = t;
+            t = readable_ptr( static_cast< uint8_t* >( t ) + prism::offsets::trailer_slave )
+                ? prism::offsets::field< void* >( t, prism::offsets::trailer_slave ) : nullptr;
+        }
+        for ( uint32_t i = 0; i < max_trailers && canon[ i ] != nullptr; ++i )
+        {
+            bool in = false;
+            for ( uint32_t k = 0; k < formation_n; ++k ) in |= formation[ k ] == canon[ i ];
+            if ( !in && parked_n < max_trailers ) parked_list[ parked_n++ ] = canon[ i ];
+        }
+    }
+
     struct synthetic_slave_edge
     {
         std::atomic< void* > owner{ nullptr };
@@ -503,6 +538,8 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &CTrailerManipulation::render_trailers_tab ), 98, "render_trailers_tab" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::render_license_tab ), 99, "render_license_tab" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::render_logs_tab ), 100, "render_logs_tab" );
+            fn_index_add( fn_addr_of( &CTrailerManipulation::render_debug_tab ), 317, "render_debug_tab" );
+            fn_index_add( fn_addr_of( &rebuild_formation ), 319, "rebuild_formation" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::refresh_trailer_chain ), 102, "refresh_trailer_chain" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::update_convoy_state ), 103, "update_convoy_state" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::gc_detached_marks ), 104, "gc_detached_marks" );
@@ -1097,20 +1134,19 @@ namespace br_carretas
         void* trailer = i < max_trailers ? canon[ i ] : nullptr;
         if ( trailer == nullptr || !readable_ptr( trailer ) || joint( trailer ) != nullptr ) return;
         auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+        rebuild_formation();
         void* parent = i == 0
-            ? ( game_actor != nullptr ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr )
-            : canon_coupled_predecessor( trailer );
-        if ( parent == nullptr && i > 0 )
-        {
-            parent = canon[ i - 1 ];
-        }
+            ? truck
+            : ( formation_n > 0 ? formation[ formation_n - 1 ] : truck );
         if ( parent == nullptr )
         {
             CCore::g_instance->warning( "Não foi possível engatar a carreta {}: veículo anterior não encontrado", i );
             return;
         }
 
-        if ( i > 0 && joint( parent ) == nullptr )
+        if ( parent != truck && joint( parent ) == nullptr )
         {
             CCore::g_instance->warning( "Engate a carreta {} primeiro", i );
             return;
@@ -1446,10 +1482,10 @@ namespace br_carretas
         else
         {
 
-        static const char* tab_names[] = { "Teclas", "Direcionais", "Carretas", "Opções", "Licença", "Logs" };
+        static const char* tab_names[] = { "Teclas", "Direcionais", "Carretas", "Opções", "Licença", "Logs", "Debug" };
         const float tab_width = ( ImGui::GetContentRegionAvail().x
-            - ImGui::GetStyle().ItemSpacing.x * 5.f ) / 6.f;
-        for ( int t = 0; t < 6; ++t )
+            - ImGui::GetStyle().ItemSpacing.x * 6.f ) / 7.f;
+        for ( int t = 0; t < 7; ++t )
         {
             if ( t > 0 ) ImGui::SameLine();
             const bool open = settings::g_settings.ui_tab == t;
@@ -1469,6 +1505,7 @@ namespace br_carretas
         case 3: this->render_options_tab(); break;
         case 4: this->render_license_tab(); break;
         case 5: this->render_logs_tab(); break;
+        case 6: this->render_debug_tab(); break;
         default: break;
         }
         }
@@ -1806,6 +1843,81 @@ namespace br_carretas
         }
 
         ImGui::EndChild();
+    }
+
+    // 317 - aba Debug: o estado real das conexões, em tempo real
+    void CTrailerManipulation::render_debug_tab() const
+    {
+        auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+        void* head = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, 0xC8 ) : nullptr;
+
+        rebuild_formation();
+        ImGui::Text( "formacao no cavalo:" );
+        for ( uint32_t k = 0; k < formation_n; ++k )
+        {
+            ImGui::SameLine();
+            ImGui::Text( " -> c%d(%p)", canon_index_of( formation[ k ] ), formation[ k ] );
+        }
+        if ( formation_n == 0 ) { ImGui::SameLine(); ImGui::Text( " (vazio)" ); }
+        ImGui::Text( "estacionadas:" );
+        for ( uint32_t k = 0; k < parked_n; ++k )
+        {
+            ImGui::SameLine();
+            ImGui::Text( " c%d(%p)", canon_index_of( parked_list[ k ] ), parked_list[ k ] );
+        }
+        if ( parked_n == 0 ) { ImGui::SameLine(); ImGui::Text( " (nenhuma)" ); }
+        ImGui::Separator();
+
+        ImGui::Text( "cavalo: %p   cabeca da corrente (+0xC8): %p (slot %d)",
+            truck, head, canon_index_of( head ) );
+        if ( truck != nullptr && readable_ptr( truck ) )
+        {
+            void* slot = readable_ptr( reinterpret_cast< uint8_t* >( truck ) + 0x1580 )
+                ? prism::offsets::field< void* >( truck, 0x1580 ) : nullptr;
+            const uint32_t coupling =
+                readable_ptr( reinterpret_cast< uint8_t* >( truck ) + prism::offsets::truck_coupling_state )
+                    ? prism::offsets::field< uint32_t >( truck, prism::offsets::truck_coupling_state ) : 0;
+            ImGui::Text( "seta do cavalo (0x1580): %p (slot %d)   acoplamento: %u",
+                slot, canon_index_of( slot ), coupling );
+        }
+        ImGui::Separator();
+
+        for ( uint32_t i = 0; i < max_trailers && canon[ i ] != nullptr; ++i )
+        {
+            void* t = canon[ i ];
+            void* jnt = readable_ptr( reinterpret_cast< uint8_t* >( t ) + prism::offsets::trailer_physics_joint )
+                ? joint( t ) : nullptr;
+            void* parent = readable_ptr( reinterpret_cast< uint8_t* >( t ) + prism::offsets::trailer_parent )
+                ? prism::offsets::field< void* >( t, prism::offsets::trailer_parent ) : nullptr;
+            void* slave = readable_ptr( reinterpret_cast< uint8_t* >( t ) + prism::offsets::trailer_slave )
+                ? prism::offsets::field< void* >( t, prism::offsets::trailer_slave ) : nullptr;
+            const bool det = is_detached( t );
+            const bool pdet = is_plugin_detached( t );
+            const uint8_t parked = readable_ptr( reinterpret_cast< uint8_t* >( t ) + prism::offsets::trailer_parked )
+                ? prism::offsets::field< uint8_t >( t, prism::offsets::trailer_parked ) : 0;
+            void* pnode = phys_node_of[ i ];
+
+            ImGui::Text( "c%u obj=%p", i, t );
+            ImGui::Text( "  junta=%p  pai=%p (slot %d)  escravo=%p (slot %d)",
+                jnt, parent, canon_index_of( parent ), slave, canon_index_of( slave ) );
+            ImGui::Text( "  det=%d pdet=%d park=%u  no_fisico=%p",
+                det ? 1 : 0, pdet ? 1 : 0, parked, pnode );
+            if ( pnode != nullptr && readable_ptr( pnode ) )
+            {
+                void* up = *reinterpret_cast< void** >( static_cast< uint8_t* >( pnode ) + 0x60 );
+                void* dn = *reinterpret_cast< void** >( static_cast< uint8_t* >( pnode ) + 0x68 );
+                void* reg = *reinterpret_cast< void** >( static_cast< uint8_t* >( pnode ) + 0x210 );
+                void* host = *reinterpret_cast< void** >( static_cast< uint8_t* >( pnode ) + 0xF0 );
+                ImGui::Text( "  no: cima=%p baixo=%p registrado=%p host=%p", up, dn, reg, host );
+            }
+            ImGui::Separator();
+        }
+        ui::text_disabled_wrapped(
+            "formacao = ordem fisica real no cavalo; estacionadas = soltas. "
+            "os cortes pre-engate aparecem no log (pre-engate: elo cortado ...)" );
     }
 
     // 277 - lê junta/pai de cada carreta e grava o físico nas conexões
@@ -2147,11 +2259,86 @@ namespace br_carretas
         sever_phys_claims();
     }
 
+    // 320 - vigia de travamento: o jogo morre por congelamento (AppHang), nao
+    // por excecao - se uma thread do jogo para, grava o rip e o topo da pilha
+    void hang_watchdog_tick()
+    {
+        static uint64_t last_sim = 0, last_ui = 0;
+        static uint32_t sim_stall = 0, ui_stall = 0;
+        static DWORD quiet_until = 0;
+
+        const uint64_t shb = sim_heartbeat, uhb = ui_heartbeat;
+        sim_stall = shb == last_sim ? sim_stall + 1 : 0;
+        ui_stall = uhb == last_ui ? ui_stall + 1 : 0;
+        last_sim = shb; last_ui = uhb;
+
+        const DWORD now = GetTickCount();
+        if ( now < quiet_until || load_game_active() || CCore::g_instance == nullptr ) return;
+        const bool sim_frozen = sim_stall >= 200 && sim_thread_id != 0 && sim_hb_expected;
+        const bool ui_frozen = ui_stall >= 200 && ui_thread_id != 0;
+        if ( !sim_frozen && !ui_frozen ) return;
+
+        const struct { const char* name; uint64_t tid; } frozen[] = {
+            { "principal", ui_thread_id }, { "sim", sim_thread_id } };
+        const bool stuck[] = { ui_frozen, sim_frozen };
+        for ( int f = 0; f < 2; ++f )
+        {
+            if ( !stuck[ f ] || frozen[ f ].tid == 0 ) continue;
+            HANDLE th = OpenThread( THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
+                                    FALSE, static_cast< DWORD >( frozen[ f ].tid ) );
+            if ( th == nullptr ) continue;
+            if ( SuspendThread( th ) != static_cast< DWORD >( -1 ) )
+            {
+                CONTEXT ctx = {};
+                ctx.ContextFlags = CONTEXT_FULL;
+                if ( GetThreadContext( th, &ctx ) )
+                {
+                    HMODULE mod = nullptr;
+                    GetModuleHandleExA( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                        reinterpret_cast< LPCSTR >( ctx.Rip ), &mod );
+                    char modname[ 96 ] = "?";
+                    if ( mod != nullptr )
+                    {
+                        char full[ MAX_PATH ];
+                        if ( GetModuleFileNameA( mod, full, sizeof( full ) ) > 0 )
+                        {
+                            const char* base = strrchr( full, '\\' );
+                            snprintf( modname, sizeof( modname ), "%s+0x%llX",
+                                      base != nullptr ? base + 1 : full,
+                                      static_cast< unsigned long long >( ctx.Rip - reinterpret_cast< uintptr_t >( mod ) ) );
+                        }
+                    }
+                    uint64_t stk[ 8 ] = {};
+                    __try { memcpy( stk, reinterpret_cast< void* >( ctx.Rsp ), sizeof( stk ) ); }
+                    __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+                    CCore::g_instance->warning(
+                        "travamento: thread {} (tid={}) parada rip={:p} ({}) rsp={:p}",
+                        frozen[ f ].name, frozen[ f ].tid,
+                        reinterpret_cast< void* >( ctx.Rip ), modname,
+                        reinterpret_cast< void* >( ctx.Rsp ) );
+                    CCore::g_instance->warning(
+                        "  pilha: {:p} {:p} {:p} {:p} {:p} {:p} {:p} {:p}",
+                        reinterpret_cast< void* >( stk[ 0 ] ), reinterpret_cast< void* >( stk[ 1 ] ),
+                        reinterpret_cast< void* >( stk[ 2 ] ), reinterpret_cast< void* >( stk[ 3 ] ),
+                        reinterpret_cast< void* >( stk[ 4 ] ), reinterpret_cast< void* >( stk[ 5 ] ),
+                        reinterpret_cast< void* >( stk[ 6 ] ), reinterpret_cast< void* >( stk[ 7 ] ) );
+                }
+                ResumeThread( th );
+            }
+            CloseHandle( th );
+        }
+        quiet_until = now + 3000;
+    }
+
     // 102 - reescan da cadeia + manutenção (links, linhas, marcas)
     void CTrailerManipulation::refresh_trailer_chain()
     {
+        ui_thread_id = GetCurrentThreadId();
+        ++ui_heartbeat;
         std::lock_guard< std::recursive_mutex > claim_lk( claim_write_mutex );
         if ( canon_dead() ) reset_trailer_state();
+        rebuild_formation();
 
         // padrao nativo: tudo engatado, nada destacado, sem orfaos - o jogo
         // se mantem sozinho e o plugin nao vigia (ordem do usuario)
@@ -2974,6 +3161,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &parked_flag_rewrite_update ), 313, "parked_flag_rewrite_update" );
             fn_index_add( fn_addr_of( &trigger_native_sleep ), 105, "trigger_native_sleep" );
             fn_index_add( fn_addr_of( &update_sleep_release ), 106, "update_sleep_release" );
+            fn_index_add( fn_addr_of( &hang_watchdog_tick ), 320, "hang_watchdog_tick" );
             return true;
         }();
     }

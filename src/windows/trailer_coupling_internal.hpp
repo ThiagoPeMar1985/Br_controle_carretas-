@@ -116,6 +116,7 @@ namespace br_carretas
     bool trailer_maintenance_ready();
     void sanitize_slave_walk( void* );
     void sanitize_phys_walk( void* );
+    void sanitize_pre_connect( void*, void*, bool );
     void lane_sanitize_node( void* );
     void lane_tracking_reset();
     void lane_dump_refs( void* );

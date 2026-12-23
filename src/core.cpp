@@ -100,6 +100,7 @@ namespace br_carretas
             while ( br_worker_run.load() )
             {
                 drain();
+                hang_watchdog_tick();
                 if ( br_want_frame.exchange( false ) && imgui_initialized &&
                      CCore::g_instance != nullptr )
                 {

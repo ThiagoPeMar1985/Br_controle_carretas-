@@ -1,4 +1,73 @@
+# Sessão 23/12/2026 — monitor de corrente (higienização por tick)
+
+## ABA DEBUG implementada (10:14 — compilada e instalada)
+
+Pedido do usuário: uma aba escondida de debug, depois da aba Logs, para
+ver EM TEMPO REAL o que está marcado engatado no cavalo e quais carretas
+estão conectadas — a ferramenta para acompanhar o desatrelamento ao vivo.
+
+`trailer_manipulation.cpp/hpp` (fn317 `render_debug_tab`, a 7ª aba
+"Debug"): leitura pura, nada escreve:
+- o cavalo: a seta (truck+0x1580) com o slot que ela aponta, o estado de
+  acoplamento e a cabeça da corrente (+0xC8) com o slot;
+- por slot canon (c0, c1, c2...): o objeto, a junta, o pai (com o slot),
+  o escravo (com o slot), as marcas det/pdet, o byte de estacionada e o
+  nó físico guardado (phys_node_of);
+- por nó físico: os elos cima (+0x60), baixo (+0x68), registrado
+  (+0x210) e o host (+0xF0) — o sistema onde os ciclos se formam;
+- rodapé: os cortes do monitor aparecem no log.
+- Pendente: o usuário acompanha um desatrelamento ao vivo na aba e
+  reporta o que vê (o estado no momento do crash).
+
+## MONITOR de corrente implementado (09:30 — compilada e instalada)
+
+A prova que faltava veio dos logs de ontem (a sessão 19:42–19:46): **cada
+engate no cavalo cria um CICLO na corrente** — o joint_walk detectou e
+cortou 4 ciclos (2 por engate: 19:45:23 e 19:45:55). O mecanismo do
+crash (provado ontem pelo desassemblamento): a caminhada nativa de
+desconexão segue o elo de escravo para memória reciclada e crasha; as
+caminhadas do jogo não têm guarda. O combustível de tudo: laços e elos
+mortos deixados pelos engates.
+
+Monitor implementado (`trailer_loadunload.cpp` fn316 `chain_monitor`,
+por tick no coupling_parked_update, com o cadeado de claim):
+- caminha a corrente de escravo de cada carreta rastreada com conjunto
+  de visitados e checagem de classe (is_trailer_obj);
+- auto-elo, laço (visitado de novo), elo para fora de classe/memória
+  reciclada ou profundidade estourada → **corte único registrado**:
+  escravo nulo + clear_claim_edge (o mesmo corte do laço do gancho);
+- pula enquanto há operação de engate/desengate em andamento e durante
+  load (o early-return do pai);
+- uma escrita por detecção — sem guerra de escrita (a lei do projeto).
+Com as correntes sempre sem laço e só com elos vivos, as caminhadas do
+jogo (a de desconexão e o resolvedor de raiz) ficam sem combustível —
+atrelar/desatrelar infinitos sem crash.
+- Pendente: teste do usuário (o ciclo que crashava: desatrelar tudo →
+  atrelar no cavalo → atrelar por cima → repetir).
+
 # Sessão 22/12/2026 — bloqueio de teleporte do load game (investigação)
+
+## MONITOR do slot do cavalo (19:11 — compilada e instalada)
+
+O crash do usuário (19:00, o engate da T1 no cavalo) provado no log: a
+T2 estava ENGATADA no cavalo (18:59:42, `towed=0x206d88a3608`), o usuário
+atrelou a T1 por cima SEM limpeza do slot — o fluxo de engate do jogo
+despachou uma desconexão no conteúdo velho, o impl nativo de desconexão
+(`exe+0x77567C`) caminhou em objeto reciclado (registradores = dados de
+string) e crashou lendo 0x1. A MESMA assinatura crashou duas vezes
+(dump do plugin). Hipótese do usuário CONFIRMADA: o mecanismo não limpa
+quem está conectado atrás do cavalo.
+
+Monitor implementado (`trailer_loadunload.cpp` fn316
+`truck_slot_monitor`, por tick no coupling_parked_update):
+- a seta (truck+0x1580) só pode apontar para carreta com JUNTA VIVA;
+- solta, destruída ou lixo → limpa: `set_towed(truck,true,null)` +
+  seta nula + estado de acoplamento 0 (a seta pronta para o próximo
+  engate);
+- seta vazia com estado 5 → o estado volta a 0;
+- pula enquanto há operação de engate/desengate em andamento.
+- Pendente: teste do usuário (o ciclo desatrelar tudo → reatrelar — o
+  crash do engate por cima do slot ocupado).
 
 ## G3 ATRASADO — o comando depois de tudo assentado (18:28)
 
