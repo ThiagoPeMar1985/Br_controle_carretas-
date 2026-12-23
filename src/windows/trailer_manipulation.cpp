@@ -525,6 +525,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &CTrailerManipulation::update_impl ), 85, "update_impl" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::disconnect_trailer ), 86, "disconnect_trailer" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::connect_trailer ), 87, "connect_trailer" );
+            fn_index_add( fn_addr_of( &CTrailerManipulation::chain_parent_of ), 327, "chain_parent_of" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::connect_trailer_to_truck ), 88, "connect_trailer_to_truck" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::connect_to_truck ), 89, "connect_to_truck" );
             fn_index_add( fn_addr_of( &CTrailerManipulation::toggle_attach ), 90, "toggle_attach" );
@@ -1127,6 +1128,12 @@ namespace br_carretas
     }
 
     // 087 - ATRELAMENTO em cadeia: T(i) no antecessor - T1 em T0, T2 em T1
+    // 327 - pai esperado do engate em cadeia: o mesmo alvo que a ação usa
+    void* CTrailerManipulation::chain_parent_of( const uint32_t i, void* truck ) const
+    {
+        return i == 0 ? truck : ( formation_n > 0 ? formation[ formation_n - 1 ] : truck );
+    }
+
     void CTrailerManipulation::connect_trailer( const uint32_t i ) const
     {
         CCore::g_instance->info( "fn087 atrelar-cadeia pedido: T{}", i );
@@ -1137,9 +1144,12 @@ namespace br_carretas
         void* truck = game_actor != nullptr
             ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
         rebuild_formation();
-        void* parent = i == 0
-            ? truck
-            : ( formation_n > 0 ? formation[ formation_n - 1 ] : truck );
+        if ( i > 0 && formation_n == 0 )
+        {
+            CCore::g_instance->warning( "Engate a carreta da frente primeiro" );
+            return;
+        }
+        void* parent = chain_parent_of( i, truck );
         if ( parent == nullptr )
         {
             CCore::g_instance->warning( "Não foi possível engatar a carreta {}: veículo anterior não encontrado", i );
@@ -1352,10 +1362,11 @@ namespace br_carretas
         }
         else
         {
-            void* previous = canon[ i - 1 ];
+            void* previous = chain_parent_of( i, truck );
             const bool chain_attached = attached && previous != nullptr &&
                 physical_parent == previous;
-            const bool previous_ready = previous != nullptr && readable_ptr( previous ) &&
+            const bool previous_ready = previous != nullptr && previous != truck &&
+                readable_ptr( previous ) && is_trailer_obj( previous ) &&
                 joint( previous ) != nullptr;
             const float chain_gap = !attached && previous_ready
                 ? hook_gap( trailer, previous, false ) : -1.f;
