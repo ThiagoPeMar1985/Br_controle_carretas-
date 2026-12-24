@@ -270,6 +270,17 @@ namespace br_carretas
             {
                 slave_link_write( q, nullptr );
                 clear_claim_edge( q );
+                float o4[ 4 ] = {}, t4[ 4 ] = {}, v4[ 4 ] = {};
+                if ( phys_probe( q, o4, v4, nullptr ) &&
+                     phys_probe( trailer, t4, v4, nullptr ) )
+                {
+                    claim_cuts[ claim_cuts_n % 16 ] =
+                        { q, trailer, nullptr, nullptr, false, false,
+                          o4[ 0 ], o4[ 2 ], t4[ 0 ], t4[ 2 ] };
+                    ++claim_cuts_n;
+                    lane_write_after.store( GetTickCount() + 500,
+                                            std::memory_order_release );
+                }
                 CCore::g_instance->info( "claim velho removido: {:p} soltou {:p}", q, trailer );
             }
         }
@@ -1140,6 +1151,105 @@ namespace br_carretas
             cur = next;
         }
         return sum;
+    }
+
+    using chain_walk_fn = uint8_t __fastcall( void* /*a1*/, void* /*node*/, void* /*a3*/ );
+    // 320 - hook: o validador recursivo de +0x68 estoura a pilha num laco -
+    // anda a corrente antes e corta a aresta que fecha o circulo
+    uint8_t __fastcall hk_chain_walk( void* a1, void* node, void* a3 )
+    {
+        __try
+        {
+            void* seen[ 256 ];
+            uint32_t sn = 0;
+            for ( void* cur = node; cur != nullptr && readable_ptr( cur ); )
+            {
+                void* next = *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x68 );
+                if ( next == nullptr || !readable_ptr( next ) ) break;
+                bool dup = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == next ) { dup = true; break; }
+                if ( dup || sn >= 256 )
+                {
+                    *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x68 ) = nullptr;
+                    if ( *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x210 ) == next )
+                        *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x210 ) = nullptr;
+                    if ( *reinterpret_cast< void** >( static_cast< uint8_t* >( next ) + 0x60 ) == cur )
+                        *reinterpret_cast< void** >( static_cast< uint8_t* >( next ) + 0x60 ) = nullptr;
+                    static int cw_logged = 0;
+                    if ( cw_logged++ < 8 )
+                        CCore::g_instance->warning(
+                            "chain walk: elo ciclico cortado {:p} -> {:p}", cur, next );
+                    break;
+                }
+                seen[ sn++ ] = cur;
+                cur = next;
+            }
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return chain_walk_hook->get_original< chain_walk_fn >()( a1, node, a3 );
+    }
+
+    using chain_look_fn = void* __fastcall( void* /*a1*/, void* /*node*/, void* /*a3*/ );
+    // 321 - hook: o buscador de no anda +0x68 em laco inline e congela quando
+    // a corrente fecha circulo sem o no procurado - corta a aresta do anel
+    void* __fastcall hk_chain_look( void* a1, void* node, void* a3 )
+    {
+        __try
+        {
+            // o laco congelado anda a corrente de a1->+0x18 - e nela que o
+            // anel se forma, nao na do no do argumento
+            void* base = nullptr;
+            if ( a1 != nullptr && readable_ptr( a1 ) )
+                base = *reinterpret_cast< void** >( static_cast< uint8_t* >( a1 ) + 0x18 );
+            void* seen[ 256 ];
+            uint32_t sn = 0;
+            for ( void* cur = base; cur != nullptr && readable_ptr( cur ); )
+            {
+                void* next = *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x60 );
+                if ( next == nullptr || !readable_ptr( next ) ) break;
+                bool dup = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == next ) { dup = true; break; }
+                if ( dup || sn >= 256 )
+                {
+                    *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x60 ) = nullptr;
+                    static int clu_logged = 0;
+                    if ( clu_logged++ < 8 )
+                        CCore::g_instance->warning(
+                            "chain look: elo ciclico cortado acima {:p} -> {:p}", cur, next );
+                    break;
+                }
+                seen[ sn++ ] = cur;
+                cur = next;
+            }
+            sn = 0;
+            for ( void* cur = base; cur != nullptr && readable_ptr( cur ); )
+            {
+                void* next = *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x68 );
+                if ( next == nullptr || !readable_ptr( next ) ) break;
+                bool dup = false;
+                for ( uint32_t k = 0; k < sn; ++k )
+                    if ( seen[ k ] == next ) { dup = true; break; }
+                if ( dup || sn >= 256 )
+                {
+                    *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x68 ) = nullptr;
+                    if ( *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x210 ) == next )
+                        *reinterpret_cast< void** >( static_cast< uint8_t* >( cur ) + 0x210 ) = nullptr;
+                    if ( *reinterpret_cast< void** >( static_cast< uint8_t* >( next ) + 0x60 ) == cur )
+                        *reinterpret_cast< void** >( static_cast< uint8_t* >( next ) + 0x60 ) = nullptr;
+                    static int cl_logged = 0;
+                    if ( cl_logged++ < 8 )
+                        CCore::g_instance->warning(
+                            "chain look: elo ciclico cortado {:p} -> {:p}", cur, next );
+                    break;
+                }
+                seen[ sn++ ] = cur;
+                cur = next;
+            }
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return chain_look_hook->get_original< chain_look_fn >()( a1, node, a3 );
     }
 
     using chain_maint_fn = float __fastcall( void* /*node*/, float /*arg*/ );
@@ -2438,6 +2548,28 @@ namespace br_carretas
             }
         }
 
+        if ( const auto addr = validated_va( 0x141284AE0 ) )
+        {
+            chain_walk_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
+                "chain_walk", addr,
+                reinterpret_cast< uint64_t >( &hk_chain_walk ) );
+            if ( chain_walk_hook != nullptr )
+            {
+                chain_walk_hook->hook();
+            }
+        }
+
+        if ( const auto addr = validated_va( 0x1412FB6D0 ) )
+        {
+            chain_look_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
+                "chain_look", addr,
+                reinterpret_cast< uint64_t >( &hk_chain_look ) );
+            if ( chain_look_hook != nullptr )
+            {
+                chain_look_hook->hook();
+            }
+        }
+
         if ( const auto addr = validated_va( 0x141248750 ) )
         {
             static constexpr uint8_t stub[] = {
@@ -2801,6 +2933,8 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &sever_phys_claims ), 184, "sever_phys_claims" );
             fn_index_add( fn_addr_of( &restore_parked_claims ), 185, "restore_parked_claims" );
             fn_index_add( fn_addr_of( &hk_chain_accum ), 237, "hk_chain_accum" );
+            fn_index_add( fn_addr_of( &hk_chain_walk ), 320, "hk_chain_walk" );
+            fn_index_add( fn_addr_of( &hk_chain_look ), 327, "hk_chain_look" );
             fn_index_add( fn_addr_of( &dump_phys_chain ), 238, "dump_phys_chain" );
             fn_index_add( fn_addr_of( &run_native_connect ), 186, "run_native_connect" );
             fn_index_add( fn_addr_of( &hk_trailer_connect_a ), 187, "hk_trailer_connect_a" );

@@ -795,6 +795,7 @@ namespace br_carretas
     }
 
     void* lane_containers[ 128 ] = {};
+    uint64_t lane_cont_max[ 128 ] = {};
     void* lane_nodes[ 64 ] = {};
     struct lane_node_cache_t { void* node; void* container; };
     lane_node_cache_t lane_known_nodes[ 16 ] = {};
@@ -849,13 +850,540 @@ namespace br_carretas
         return false;
     }
 
+    struct loose_pos_t { float x, z; const void* t; };
+
+    // posicao das carretas soltas lida do corpo fisico - so leitura de
+    // ponteiros, seguro no meio da tempestade de religacao
+    int lane_loose_positions( loose_pos_t* out, const int cap )
+    {
+        int n = 0;
+        const auto add = [&]( const void* t )
+        {
+            if ( t == nullptr || n >= cap || !is_trailer_obj( t ) ) return;
+            float p4[ 4 ] = {}, v4[ 4 ] = {};
+            if ( phys_probe( const_cast< void* >( t ), p4, v4, nullptr ) )
+            {
+                out[ n ].x = p4[ 0 ];
+                out[ n ].z = p4[ 2 ];
+                out[ n ].t = t;
+                ++n;
+            }
+        };
+        for ( const void* d : detached_trailers ) add( d );
+        for ( const void* d : plugin_detached ) add( d );
+        for ( uint32_t i = 0; i < max_trailers; ++i )
+            if ( detached_idx[ i ] ) add( canon[ i ] );
+        return n;
+    }
+
+    // elemento a menos de ~40m de uma carreta solta e o obstaculo dela -
+    // na religacao o tipo dele morre por um instante e a poda arrancava
+    // o obstaculo da carreta parada (a T0 atropelada)
+    bool lane_el_near_loose( const void* el, const loose_pos_t* pos, const int n )
+    {
+        float ex = 0.f, ez = 0.f;
+        __try
+        {
+            const float* f = reinterpret_cast< const float* >(
+                static_cast< const uint8_t* >( el ) + 0x28 );
+            ex = f[ 0 ];
+            ez = f[ 1 ];
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { return false; }
+        for ( int i = 0; i < n; ++i )
+        {
+            const float dx = ex - pos[ i ].x;
+            const float dz = ez - pos[ i ].z;
+            if ( dx * dx + dz * dz < 1600.f ) return true;
+        }
+        return false;
+    }
+
+    int lane_ptr_canon( const void* p );
+
+    // carreta solta na rua: lista de desatreladas, flag do plugin ou canon
+    // sem junta e sem pai - carreta atrelada de volta nao conta
+    bool lane_trailer_loose( const void* p )
+    {
+        if ( is_detached( p ) || is_plugin_detached( p ) ) return true;
+        const int idx = lane_ptr_canon( p );
+        if ( idx < 0 ) return false;
+        void* t = canon[ idx ];
+        return detached_idx[ idx ] ||
+               ( joint( t ) == nullptr &&
+                 prism::offsets::field< void* >( t, 0x1080 ) == nullptr );
+    }
+
+    // elemento nosso: qualquer campo dele (ou do registro, do dono ou do host)
+    // aponta para uma carreta solta - so comparacao de ponteiros,
+    // nenhuma funcao do jogo e chamada durante a tempestade
+    bool lane_el_is_ours( const void* el )
+    {
+        const auto scan_obj = []( const void* obj ) -> bool
+        {
+            if ( obj == nullptr || !readable_ptr( obj ) ) return false;
+            const void* const* f = static_cast< const void* const* >( obj );
+            for ( int k = 0; k < 0x60; ++k )
+                if ( lane_trailer_loose( f[ k ] ) ) return true;
+            return false;
+        };
+        __try
+        {
+            if ( scan_obj( el ) ) return true;
+            const auto* e = static_cast< const uint8_t* >( el );
+            void* rec = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x80 );
+            void* own = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x88 );
+            void* host = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0xF0 );
+            if ( rec != el && scan_obj( rec ) ) return true;
+            if ( own != el && own != rec && scan_obj( own ) ) return true;
+            if ( host != el && host != rec && host != own && scan_obj( host ) ) return true;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return false;
+    }
+
+    // o elemento referencia uma carreta atrelada (canon com junta)
+    bool lane_el_joined_ref( const void* el )
+    {
+        const auto scan_obj = []( const void* obj ) -> bool
+        {
+            if ( obj == nullptr || !readable_ptr( obj ) ) return false;
+            const void* const* f = static_cast< const void* const* >( obj );
+            for ( int k = 0; k < 0x60; ++k )
+            {
+                const int idx = lane_ptr_canon( f[ k ] );
+                if ( idx >= 0 && joint( canon[ idx ] ) != nullptr ) return true;
+            }
+            return false;
+        };
+        __try
+        {
+            if ( scan_obj( el ) ) return true;
+            const auto* e = static_cast< const uint8_t* >( el );
+            void* rec = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x80 );
+            void* own = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x88 );
+            void* host = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0xF0 );
+            if ( rec != el && scan_obj( rec ) ) return true;
+            if ( own != el && own != rec && scan_obj( own ) ) return true;
+            if ( host != el && host != rec && host != own && scan_obj( host ) ) return true;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return false;
+    }
+
+    // conjunto todo atrelado: toda canon existente tem junta
+    bool lane_all_jointed()
+    {
+        bool any = false;
+        for ( uint32_t i = 0; i < max_trailers; ++i )
+        {
+            if ( canon[ i ] == nullptr ) continue;
+            any = true;
+            if ( joint( canon[ i ] ) == nullptr ) return false;
+        }
+        return any;
+    }
+
+    // selo de vida: guarda o tipo (vtbl) de cada elemento enquanto vivo;
+    // quando a religacao carimba tipo morto o plugin regrava o selo -
+    // uma escrita por morte, max 3 seguidas (depois para e registra)
+    struct lane_vtbl_mem { void* el; uint64_t vt; int dead_streak; bool revived; };
+    lane_vtbl_mem lane_vtbl_seen[ 128 ] = {};
+    int lane_vtbl_seen_n = 0;
+
+    lane_vtbl_mem* lane_vtbl_find( const void* el )
+    {
+        const int n = lane_vtbl_seen_n < 128 ? lane_vtbl_seen_n : 128;
+        for ( int i = 0; i < n; ++i )
+            if ( lane_vtbl_seen[ i ].el == el ) return &lane_vtbl_seen[ i ];
+        return nullptr;
+    }
+
+    lane_vtbl_mem* lane_vtbl_remember( void* el, const uint64_t vt )
+    {
+        lane_vtbl_mem* m = lane_vtbl_find( el );
+        if ( m == nullptr )
+        {
+            m = &lane_vtbl_seen[ lane_vtbl_seen_n % 128 ];
+            ++lane_vtbl_seen_n;
+            m->el = el;
+            m->vt = 0;
+            m->revived = false;
+        }
+        if ( m->vt != vt ) m->revived = false;
+        m->vt = vt;
+        m->dead_streak = 0;
+        return m;
+    }
+
+    bool lane_el_revive( void* el )
+    {
+        lane_vtbl_mem* m = lane_vtbl_find( el );
+        if ( m != nullptr ) ++m->dead_streak;
+        if ( m == nullptr || m->vt == 0 || m->dead_streak > 3 ) return false;
+        *reinterpret_cast< uint64_t* >( el ) = m->vt;
+        m->revived = true;
+        return true;
+    }
+
+    // selo vivo emprestado de um irmao: elemento saudavel cujo registro e
+    // dono tem os mesmos tipos que os do morto - mesma classe de elemento
+    uint64_t lane_el_vtbl_guess( const void* el )
+    {
+        uint64_t ervt = 0, eovt = 0;
+        __try
+        {
+            const auto* e = static_cast< const uint8_t* >( el );
+            void* rec = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x80 );
+            void* own = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x88 );
+            if ( rec != nullptr && readable_ptr( rec ) )
+                ervt = *reinterpret_cast< const uint64_t* >( rec );
+            if ( own != nullptr && readable_ptr( own ) )
+                eovt = *reinterpret_cast< const uint64_t* >( own );
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { return 0; }
+        if ( ervt == 0 && eovt == 0 ) return 0;
+        for ( const auto& c : lane_containers )
+        {
+            if ( c == nullptr ) continue;
+            __try
+            {
+                void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
+                auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
+                if ( arr == nullptr || cnt == nullptr ) continue;
+                const uint64_t n = *cnt;
+                for ( uint64_t i = 0; i < n && i < 0x10000; ++i )
+                {
+                    void* o = arr[ i ];
+                    if ( o == nullptr || o == el ) continue;
+                    const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                    if ( vt < exe_base() || vt >= exe_base() + 0x4000000 ) continue;
+                    const auto* ob = static_cast< const uint8_t* >( o );
+                    void* rec = *reinterpret_cast< void** >( const_cast< uint8_t* >( ob ) + 0x80 );
+                    void* own = *reinterpret_cast< void** >( const_cast< uint8_t* >( ob ) + 0x88 );
+                    uint64_t rvt = 0, ovt = 0;
+                    if ( rec != nullptr && readable_ptr( rec ) )
+                        rvt = *reinterpret_cast< const uint64_t* >( rec );
+                    if ( own != nullptr && readable_ptr( own ) )
+                        ovt = *reinterpret_cast< const uint64_t* >( own );
+                    if ( ( ervt == 0 || rvt == ervt ) && ( eovt == 0 || ovt == eovt ) )
+                        return vt;
+                }
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        }
+        return 0;
+    }
+
+    // algum campo do elemento (ou do registro, dono ou host) resolve p/ a carreta
+    bool lane_el_points_to( const void* el, const void* want )
+    {
+        const int widx = lane_ptr_canon( want );
+        const auto holds = [ want, widx ]( const void* obj ) -> bool
+        {
+            if ( obj == nullptr || !readable_ptr( obj ) ) return false;
+            const void* const* f = static_cast< const void* const* >( obj );
+            for ( int k = 0; k < 0x60; ++k )
+            {
+                if ( f[ k ] == want ) return true;
+                if ( widx >= 0 && lane_ptr_canon( f[ k ] ) == widx ) return true;
+            }
+            return false;
+        };
+        __try
+        {
+            if ( holds( el ) ) return true;
+            const auto* e = static_cast< const uint8_t* >( el );
+            void* rec = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x80 );
+            void* own = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x88 );
+            void* host = *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0xF0 );
+            if ( rec != el && holds( rec ) ) return true;
+            if ( own != el && own != rec && holds( own ) ) return true;
+            if ( host != el && host != rec && host != own && holds( host ) ) return true;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return false;
+    }
+
+    // a traseira do dono do elo cortado fica ~10m adiante na coordenada,
+    // no sentido da carreta que era o alvo - tangente da pista medida nos
+    // elementos vizinhos vivos, sem chamar nada do jogo
+    void lane_el_set_rear( void* el, void** arr, const uint64_t n )
+    {
+        const claim_cut_t* cc = nullptr;
+        {
+            const int cuts = claim_cuts_n < 16 ? claim_cuts_n : 16;
+            for ( int i = 0; i < cuts; ++i )
+            {
+                const claim_cut_t& c = claim_cuts[ i ];
+                if ( c.el == el ) { cc = &c; break; }
+            }
+            if ( cc == nullptr )
+            {
+                for ( int i = 0; i < cuts; ++i )
+                {
+                    const claim_cut_t& c = claim_cuts[ i ];
+                    if ( c.owner != nullptr && c.target != nullptr &&
+                         lane_el_points_to( el, c.owner ) &&
+                         lane_el_points_to( el, c.target ) )
+                    {
+                        cc = &c;
+                        break;
+                    }
+                }
+            }
+            if ( cc == nullptr ) return;
+        }
+        float ecoord = 0.f, ex = 0.f, ez = 0.f;
+        float ax = 0.f, az = 0.f, acoord = 0.f;
+        float bx = 0.f, bz = 0.f, bcoord = 0.f;
+        int pts = 0;
+        __try
+        {
+            const auto* e = static_cast< const uint8_t* >( el );
+            ecoord = *reinterpret_cast< const float* >( e + 0x90 );
+            ex = *reinterpret_cast< const float* >( e + 0x28 );
+            ez = *reinterpret_cast< const float* >( e + 0x2C );
+            for ( uint64_t i = 0; i < n; ++i )
+            {
+                void* o = arr[ i ];
+                if ( o == nullptr || o == el ) continue;
+                const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                if ( vt < exe_base() || vt >= exe_base() + 0x4000000 ) continue;
+                const auto* ob = static_cast< const uint8_t* >( o );
+                const float oc = *reinterpret_cast< const float* >( ob + 0x90 );
+                if ( oc - ecoord > -9.5f && oc - ecoord < 9.5f )
+                {
+                    const float ox = *reinterpret_cast< const float* >( ob + 0x28 );
+                    const float oz = *reinterpret_cast< const float* >( ob + 0x2C );
+                    if ( pts == 0 || oc < acoord ) { acoord = oc; ax = ox; az = oz; }
+                    if ( pts == 0 || oc > bcoord ) { bcoord = oc; bx = ox; bz = oz; }
+                    ++pts;
+                }
+            }
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { return; }
+        const float dcoord = bcoord - acoord;
+        float rear = 0.f;
+        float posdx = 0.f, posdz = 0.f;
+        if ( pts >= 2 && dcoord >= 2.f )
+        {
+            const float s = ( cc->tx - cc->ox ) * ( bx - ax ) +
+                            ( cc->tz - cc->oz ) * ( bz - az );
+            if ( s == 0.f ) return;
+            rear = s > 0.f ? bcoord + 3.f : acoord - 3.f;
+            posdx = ( bx - ax ) / dcoord * ( rear - ecoord );
+            posdz = ( bz - az ) / dcoord * ( rear - ecoord );
+        }
+        else
+        {
+            float tsum = 0.f;
+            int tn = 0;
+            for ( const auto& oc2 : lane_containers )
+            {
+                if ( oc2 == nullptr ) continue;
+                __try
+                {
+                    void** a2 = *reinterpret_cast< void*** >( static_cast< uint8_t* >( oc2 ) + 8 );
+                    auto* c2 = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( oc2 ) + 0x10 );
+                    if ( a2 == nullptr || c2 == nullptr ) continue;
+                    for ( uint64_t i = 0; i < *c2 && i < 0x10000; ++i )
+                    {
+                        void* o = a2[ i ];
+                        if ( o == nullptr || o == el ) continue;
+                        const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                        if ( vt < exe_base() || vt >= exe_base() + 0x4000000 ) continue;
+                        if ( lane_el_points_to( o, cc->target ) )
+                        {
+                            tsum += *reinterpret_cast< const float* >(
+                                static_cast< uint8_t* >( o ) + 0x90 );
+                            ++tn;
+                        }
+                    }
+                }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+            }
+            if ( tn == 0 ) return;
+            rear = ecoord + ( tsum / tn > ecoord ? 9.f : -9.f );
+            const float wx = cc->tx - cc->ox, wz = cc->tz - cc->oz;
+            const float wl = sqrtf( wx * wx + wz * wz );
+            if ( wl < 1.f ) return;
+            posdx = wx / wl * 9.f;
+            posdz = wz / wl * 9.f;
+        }
+        __try
+        {
+            auto* e = static_cast< uint8_t* >( el );
+            *reinterpret_cast< float* >( e + 0x90 ) = rear;
+            *reinterpret_cast< float* >( e + 0x28 ) = ex + posdx;
+            *reinterpret_cast< float* >( e + 0x2C ) = ez + posdz;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { return; }
+        CCore::g_instance->info(
+            "lane el na traseira: {:p} coord {:.1f} -> {:.1f}", el, ecoord, rear );
+    }
+
+    // clones do obstaculo: copia byte a byte do elemento vivo com outra
+    // coordenada - a carreta solta fica com frente/meio/traseira na lista
+    // nativa; quando nao houver carreta solta perto todos saem da pista
+    struct lane_fake_t
+    {
+        alignas( 16 ) uint8_t buf[ 0x100 ];
+        void* container = nullptr;
+        void* owner = nullptr;
+        float fx = 0.f, fz = 0.f;
+        bool used = false;
+    };
+    lane_fake_t lane_fakes[ 16 ] = {};
+
+    // o ponteiro e um clone nosso - a varredura ignora clones (saida e manual)
+    bool lane_el_is_fake( const void* el )
+    {
+        const auto p = reinterpret_cast< uintptr_t >( el );
+        for ( auto& f : lane_fakes )
+            if ( p >= reinterpret_cast< uintptr_t >( f.buf ) &&
+                 p < reinterpret_cast< uintptr_t >( f.buf ) + sizeof( f.buf ) )
+                return true;
+        return false;
+    }
+
+    // qual carreta solta o elemento referencia - campos, registro, dono e
+    // host; nulo quando nenhum campo aponta para carreta solta
+    void* lane_el_loose_trailer( const void* el )
+    {
+        void* found = nullptr;
+        const auto scan = [&found]( const void* obj )
+        {
+            if ( obj == nullptr || !readable_ptr( obj ) ) return;
+            const void* const* f = static_cast< const void* const* >( obj );
+            for ( int k = 0; k < 0x60 && found == nullptr; ++k )
+                if ( lane_trailer_loose( f[ k ] ) )
+                    found = const_cast< void* >( f[ k ] );
+        };
+        __try
+        {
+            scan( el );
+            const auto* e = static_cast< const uint8_t* >( el );
+            if ( found == nullptr ) scan( *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x80 ) );
+            if ( found == nullptr ) scan( *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0x88 ) );
+            if ( found == nullptr ) scan( *reinterpret_cast< void** >( const_cast< uint8_t* >( e ) + 0xF0 ) );
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        if ( found == nullptr ) return nullptr;
+        const int idx = lane_ptr_canon( found );
+        return idx >= 0 ? canon[ idx ] : found;
+    }
+
+    void lane_make_fakes( void* el, void* owner, void* container,
+                          const float dirx, const float dirz,
+                          const float px, const float pz )
+    {
+        if ( el == nullptr || owner == nullptr || container == nullptr ) return;
+        int have = 0;
+        for ( auto& f : lane_fakes ) if ( f.used && f.owner == owner ) ++have;
+        if ( have >= 2 ) return;
+        float ecoord = 0.f, ex = 0.f, ez = 0.f;
+        float ax = 0.f, az = 0.f, acoord = 0.f;
+        float bx = 0.f, bz = 0.f, bcoord = 0.f;
+        int pts = 0;
+        void** arr = nullptr;
+        uint64_t* cnt = nullptr;
+        __try
+        {
+            const auto* e = static_cast< const uint8_t* >( el );
+            ecoord = *reinterpret_cast< const float* >( e + 0x90 );
+            ex = *reinterpret_cast< const float* >( e + 0x28 );
+            ez = *reinterpret_cast< const float* >( e + 0x2C );
+            arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( container ) + 8 );
+            cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( container ) + 0x10 );
+            if ( arr == nullptr || cnt == nullptr ) return;
+            for ( uint64_t i = 0; i < *cnt && i < 0x10000; ++i )
+            {
+                void* o = arr[ i ];
+                if ( o == nullptr || lane_el_is_fake( o ) ) continue;
+                const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                if ( vt < exe_base() || vt >= exe_base() + 0x4000000 ) continue;
+                const auto* ob = static_cast< const uint8_t* >( o );
+                const float oc = *reinterpret_cast< const float* >( ob + 0x90 );
+                if ( oc - ecoord > -10.f && oc - ecoord < 10.f )
+                {
+                    const float ox2 = *reinterpret_cast< const float* >( ob + 0x28 );
+                    const float oz2 = *reinterpret_cast< const float* >( ob + 0x2C );
+                    if ( pts == 0 || oc < acoord ) { acoord = oc; ax = ox2; az = oz2; }
+                    if ( pts == 0 || oc > bcoord ) { bcoord = oc; bx = ox2; bz = oz2; }
+                    ++pts;
+                }
+            }
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) { return; }
+        const float half = pts >= 2 ? ( bcoord - acoord ) * 0.5f : 0.f;
+        const float pad = half < 6.f ? 9.f - half : 3.f;
+        const float wanted[ 2 ] = { ( pts >= 2 ? acoord : ecoord ) - pad,
+                                    ( pts >= 2 ? bcoord : ecoord ) + pad };
+        float tx = 0.f, tz = 0.f;
+        const float dcoord = bcoord - acoord;
+        if ( pts >= 2 && dcoord >= 2.f )
+        {
+            tx = ( bx - ax ) / dcoord;
+            tz = ( bz - az ) / dcoord;
+        }
+        else
+        {
+            const float wl = sqrtf( dirx * dirx + dirz * dirz );
+            if ( wl >= 1.f ) { tx = dirx / wl; tz = dirz / wl; }
+        }
+        for ( int w = 0; w < 2 && have < 2; ++w )
+        {
+            lane_fake_t* slot = nullptr;
+            for ( auto& f : lane_fakes ) if ( !f.used ) { slot = &f; break; }
+            if ( slot == nullptr ) return;
+            __try
+            {
+                memcpy( slot->buf, el, sizeof( slot->buf ) );
+                *reinterpret_cast< float* >( slot->buf + 0x90 ) = wanted[ w ];
+                *reinterpret_cast< float* >( slot->buf + 0x28 ) =
+                    ex + tx * ( wanted[ w ] - ecoord );
+                *reinterpret_cast< float* >( slot->buf + 0x2C ) =
+                    ez + tz * ( wanted[ w ] - ecoord );
+                uint64_t max = 0;
+                for ( int cx = 0; cx < 128; ++cx )
+                    if ( lane_containers[ cx ] == container ) { max = lane_cont_max[ cx ]; break; }
+                if ( *cnt >= max || *cnt >= 0x10000 ) return;
+                arr[ *cnt ] = slot->buf;
+                *cnt += 1;
+                slot->container = container;
+                slot->owner = owner;
+                slot->fx = px;
+                slot->fz = pz;
+                slot->used = true;
+                ++have;
+                CCore::g_instance->info(
+                    "lane obstaculo extra: {:p} coord {:.1f} no container {:p}",
+                    static_cast< void* >( slot->buf ), wanted[ w ], container );
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) { return; }
+        }
+    }
+
     // 307 - carimba dono-falso nos elementos mortos dos containers rastreados:
     // leitores nativos sem gancho deixam de achar dono nulo. sem VirtualQuery -
     // a leitura protegida e mais barata que perguntar ao kernel todo frame
     void lane_sweep_containers()
     {
-        for ( auto& c : lane_containers )
+        loose_pos_t loose[ max_trailers * 3 ];
+        const int nloose = lane_loose_positions( loose, max_trailers * 3 );
+        const int ncuts = claim_cuts_n < 16 ? claim_cuts_n : 16;
+        // o monitor só escreve depois de meio segundo do ultimo evento -
+        // o jogo precisa desse tempo para rodar a religacao sozinho
+        const bool may_write = static_cast< int32_t >(
+            GetTickCount() - lane_write_after.load( std::memory_order_acquire ) ) >= 0;
+        struct seed_t { void* el; void* t; void* c; };
+        seed_t seeds[ 48 ];
+        int nseeds = 0;
+        for ( int ci = 0; ci < ncuts; ++ci ) claim_cuts[ ci ].in_list = false;
+        for ( int cx = 0; cx < 128; ++cx )
         {
+            void* c = lane_containers[ cx ];
             if ( c == nullptr ) continue;
             __try
             {
@@ -864,10 +1392,14 @@ namespace br_carretas
                 if ( arr == nullptr || cnt == nullptr ) continue;
                 uint64_t n = *cnt;
                 if ( n == 0 || n > 0x10000 ) continue;
+                if ( n > lane_cont_max[ cx ] ) lane_cont_max[ cx ] = n;
                 for ( uint64_t k = 0; k < n; ++k )
                 {
                     void* el = arr[ k ];
-                    if ( el == nullptr ) continue;
+                    if ( el == nullptr || lane_el_is_fake( el ) ) continue;
+                    for ( int ci = 0; ci < ncuts; ++ci )
+                        if ( claim_cuts[ ci ].el == el )
+                            claim_cuts[ ci ].in_list = true;
                     bool remove = false;
                     const char* why = "morto";
                     __try
@@ -875,27 +1407,109 @@ namespace br_carretas
                         const uint64_t vt = *reinterpret_cast< const uint64_t* >( el );
                         if ( vt < exe_base() || vt >= exe_base() + 0x4000000 )
                         {
-                            const uint64_t rvt = *reinterpret_cast< const uint64_t* >(
-                                static_cast< uint8_t* >( el ) + 0x80 );
-                            if ( rvt >= exe_base() && rvt < exe_base() + 0x4000000 )
+                            bool ours = lane_el_is_ours( el ) ||
+                                        lane_el_near_loose( el, loose, nloose );
+                            if ( !ours )
                             {
-                                remove = true;
-                                why = "fantasma";
+                                for ( int ci = 0; ci < ncuts; ++ci )
+                                {
+                                    claim_cut_t& cc = claim_cuts[ ci ];
+                                    if ( cc.el == el ) { ours = true; break; }
+                                    if ( cc.el == nullptr && cc.owner != nullptr &&
+                                         lane_el_points_to( el, cc.owner ) &&
+                                         lane_el_points_to( el, cc.target ) )
+                                    {
+                                        cc.el = el;
+                                        cc.container = c;
+                                        ours = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if ( ours && may_write )
+                            {
+                                bool ok = lane_el_revive( el );
+                                if ( !ok )
+                                {
+                                    const uint64_t gvt = lane_el_vtbl_guess( el );
+                                    if ( gvt != 0 )
+                                    {
+                                        *reinterpret_cast< uint64_t* >( el ) = gvt;
+                                        lane_vtbl_mem* m = lane_vtbl_remember( el, gvt );
+                                        m->revived = true;
+                                        ok = true;
+                                    }
+                                }
+                                if ( ok )
+                                {
+                                    lane_el_set_rear( el, arr, n );
+                                    CCore::g_instance->info(
+                                        "lane el ressuscitado: {:p} no container {:p}", el, c );
+                                }
+                                else
+                                {
+                                    static int prot_logged = 0;
+                                    if ( prot_logged++ < 8 )
+                                        CCore::g_instance->info(
+                                            "lane el protegido: {:p} no container {:p}", el, c );
+                                }
+                            }
+                            else if ( !ours )
+                            {
+                                const uint64_t rvt = *reinterpret_cast< const uint64_t* >(
+                                    static_cast< uint8_t* >( el ) + 0x80 );
+                                if ( rvt >= exe_base() && rvt < exe_base() + 0x4000000 )
+                                {
+                                    remove = true;
+                                    why = "fantasma";
+                                }
                             }
                         }
-                        else if ( *reinterpret_cast< void** >(
-                                static_cast< uint8_t* >( el ) + 0x88 ) != lane_dead_owner &&
-                            lane_element_dead( el ) )
+                        else
                         {
-                            *reinterpret_cast< void** >( static_cast< uint8_t* >( el ) + 0x88 ) =
-                                lane_dead_owner;
-                            CCore::g_instance->info(
-                                "lane morto carimbado: el {:p} no container {:p}", el, c );
+                            for ( int ci = 0; ci < ncuts; ++ci )
+                            {
+                                claim_cut_t& cc = claim_cuts[ ci ];
+                                if ( cc.el == nullptr && cc.owner != nullptr &&
+                                     lane_el_points_to( el, cc.owner ) &&
+                                     lane_el_points_to( el, cc.target ) )
+                                {
+                                    cc.el = el;
+                                    cc.container = c;
+                                    break;
+                                }
+                            }
+                            lane_vtbl_mem* m = lane_vtbl_remember( el, vt );
+                            if ( may_write && nseeds < 48 )
+                            {
+                                void* t = lane_el_loose_trailer( el );
+                                if ( t != nullptr )
+                                    seeds[ nseeds++ ] = { el, t, c };
+                            }
+                            if ( m->revived && !lane_el_is_ours( el ) &&
+                                 ( lane_el_joined_ref( el ) || lane_all_jointed() ) )
+                            {
+                                m->revived = false;
+                                remove = true;
+                                why = "engatado";
+                            }
+                            else if ( may_write && *reinterpret_cast< void** >(
+                                    static_cast< uint8_t* >( el ) + 0x88 ) != lane_dead_owner &&
+                                lane_element_dead( el ) )
+                            {
+                                *reinterpret_cast< void** >( static_cast< uint8_t* >( el ) + 0x88 ) =
+                                    lane_dead_owner;
+                                CCore::g_instance->info(
+                                    "lane morto carimbado: el {:p} no container {:p}", el, c );
+                            }
                         }
                     }
-                    __except ( EXCEPTION_EXECUTE_HANDLER ) { remove = true; }
-                    if ( remove )
+                    __except ( EXCEPTION_EXECUTE_HANDLER ) { remove = may_write; }
+                    if ( remove && may_write )
                     {
+                        for ( int ci = 0; ci < ncuts; ++ci )
+                            if ( claim_cuts[ ci ].el == el )
+                                claim_cuts[ ci ].el = nullptr;
                         std::memmove( arr + k, arr + k + 1, ( n - k - 1 ) * sizeof( void* ) );
                         arr[ n - 1 ] = nullptr;
                         *cnt = --n;
@@ -906,6 +1520,193 @@ namespace br_carretas
                 }
             }
             __except ( EXCEPTION_EXECUTE_HANDLER ) { c = nullptr; }
+        }
+        if ( !may_write ) return;
+        for ( int ci = 0; ci < ncuts; ++ci )
+        {
+            claim_cut_t& cc = claim_cuts[ ci ];
+            if ( cc.el == nullptr ) continue;
+            if ( !lane_trailer_loose( cc.owner ) )
+            {
+                void* doomed[ 3 ] = { cc.el, nullptr, nullptr };
+                int doomed_n = 1;
+                for ( auto& f : lane_fakes )
+                    if ( f.used && f.owner == cc.owner )
+                        doomed[ doomed_n++ ] = f.buf;
+                for ( int d = 0; d < doomed_n; ++d )
+                {
+                    __try
+                    {
+                        void* c = cc.container;
+                        if ( c == nullptr || !readable_ptr( c ) ) continue;
+                        void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
+                        auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
+                        if ( arr == nullptr || cnt == nullptr ) continue;
+                        for ( uint64_t k = 0; k < *cnt && k < 0x10000; ++k )
+                        {
+                            if ( arr[ k ] == doomed[ d ] )
+                            {
+                                std::memmove( arr + k, arr + k + 1,
+                                              ( *cnt - k - 1 ) * sizeof( void* ) );
+                                arr[ *cnt - 1 ] = nullptr;
+                                *cnt -= 1;
+                                CCore::g_instance->info(
+                                    "lane obstaculo liberado: el {:p} do container {:p}",
+                                    doomed[ d ], c );
+                                break;
+                            }
+                        }
+                    }
+                    __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+                }
+                for ( auto& f : lane_fakes )
+                    if ( f.used && f.owner == cc.owner ) f.used = false;
+                cc.el = nullptr;
+                continue;
+            }
+            if ( cc.in_list )
+            {
+                lane_make_fakes( cc.el, cc.owner, cc.container,
+                                 cc.tx - cc.ox, cc.tz - cc.oz, cc.ox, cc.oz );
+                continue;
+            }
+            bool ok = false;
+            __try
+            {
+                void* c = cc.container;
+                if ( c != nullptr && readable_ptr( c ) && readable_ptr( cc.el ) )
+                {
+                    const float ex = *reinterpret_cast< const float* >(
+                        static_cast< uint8_t* >( cc.el ) + 0x28 );
+                    const float ec = *reinterpret_cast< const float* >(
+                        static_cast< uint8_t* >( cc.el ) + 0x90 );
+                    void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
+                    auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
+                    uint64_t max = 0;
+                    for ( int cx = 0; cx < 128; ++cx )
+                        if ( lane_containers[ cx ] == c ) { max = lane_cont_max[ cx ]; break; }
+                    if ( arr != nullptr && cnt != nullptr && *cnt < max &&
+                         *cnt < 0x10000 && ex == ex && ec == ec && ex > -1e6f && ex < 1e6f )
+                    {
+                        arr[ *cnt ] = cc.el;
+                        *cnt += 1;
+                        const uint64_t vt = *reinterpret_cast< const uint64_t* >( cc.el );
+                        if ( vt < exe_base() || vt >= exe_base() + 0x4000000 )
+                        {
+                            uint64_t gvt = lane_el_vtbl_guess( cc.el );
+                            if ( gvt != 0 )
+                                *reinterpret_cast< uint64_t* >( cc.el ) = gvt;
+                        }
+                        lane_vtbl_mem* m = lane_vtbl_remember( cc.el, *reinterpret_cast< const uint64_t* >( cc.el ) );
+                        m->revived = true;
+                        lane_el_set_rear( cc.el, arr, *cnt );
+                        ok = true;
+                        CCore::g_instance->info(
+                            "lane obstaculo recolocado: el {:p} no container {:p}", cc.el, c );
+                    }
+                }
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) { ok = false; }
+            if ( !ok && !cc.lost_logged )
+            {
+                cc.lost_logged = true;
+                CCore::g_instance->info(
+                    "lane obstaculo fora da lista: el {:p} elo {:p}->{:p}",
+                    cc.el, cc.owner, cc.target );
+            }
+        }
+        // cada carreta solta fica com frente, meio e traseira na pista: o
+        // seed e o elemento vivo que referencia ela, ou o vizinho vivo mais
+        // perto quando o jogo removeu todos os elementos dela
+        for ( int s = 0; s < nseeds; ++s )
+        {
+            float p4[ 4 ] = {}, v4[ 4 ] = {};
+            float px = 0.f, pz = 0.f;
+            if ( phys_probe( seeds[ s ].t, p4, v4, nullptr ) ) { px = p4[ 0 ]; pz = p4[ 2 ]; }
+            lane_make_fakes( seeds[ s ].el, seeds[ s ].t, seeds[ s ].c,
+                             0.f, 0.f, px, pz );
+        }
+        for ( int i = 0; i < nloose; ++i )
+        {
+            void* best = nullptr;
+            void* bc = nullptr;
+            float bd = 144.f;
+            for ( int cx = 0; cx < 128; ++cx )
+            {
+                void* c = lane_containers[ cx ];
+                if ( c == nullptr || !readable_ptr( c ) ) continue;
+                __try
+                {
+                    void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
+                    auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
+                    if ( arr == nullptr || cnt == nullptr ) continue;
+                    for ( uint64_t k = 0; k < *cnt && k < 0x10000; ++k )
+                    {
+                        void* o = arr[ k ];
+                        if ( o == nullptr || lane_el_is_fake( o ) ) continue;
+                        const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                        if ( vt < exe_base() || vt >= exe_base() + 0x4000000 ) continue;
+                        const auto* ob = static_cast< const uint8_t* >( o );
+                        const float dx = *reinterpret_cast< const float* >( ob + 0x28 ) - loose[ i ].x;
+                        const float dz = *reinterpret_cast< const float* >( ob + 0x2C ) - loose[ i ].z;
+                        const float d2 = dx * dx + dz * dz;
+                        if ( d2 < bd ) { bd = d2; best = o; bc = c; }
+                    }
+                }
+                __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+            }
+            if ( best != nullptr )
+                lane_make_fakes( best, const_cast< void* >( loose[ i ].t ), bc,
+                                 0.f, 0.f, loose[ i ].x, loose[ i ].z );
+        }
+        // clone sai da pista quando a carreta dona atrela ou nao ha mais
+        // carreta solta perto dele
+        for ( auto& f : lane_fakes )
+        {
+            if ( !f.used ) continue;
+            bool gone;
+            if ( f.owner != nullptr )
+            {
+                gone = !lane_trailer_loose( f.owner );
+            }
+            else
+            {
+                gone = true;
+                for ( int i = 0; i < nloose; ++i )
+                {
+                    const float dx = f.fx - loose[ i ].x, dz = f.fz - loose[ i ].z;
+                    if ( dx * dx + dz * dz < 2025.f ) { gone = false; break; }
+                }
+            }
+            if ( !gone ) continue;
+            __try
+            {
+                void* c = f.container;
+                if ( c != nullptr && readable_ptr( c ) )
+                {
+                    void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
+                    auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
+                    if ( arr != nullptr && cnt != nullptr )
+                    {
+                        for ( uint64_t k = 0; k < *cnt && k < 0x10000; ++k )
+                        {
+                            if ( arr[ k ] == f.buf )
+                            {
+                                std::memmove( arr + k, arr + k + 1,
+                                              ( *cnt - k - 1 ) * sizeof( void* ) );
+                                arr[ *cnt - 1 ] = nullptr;
+                                *cnt -= 1;
+                                CCore::g_instance->info(
+                                    "lane obstaculo liberado: clone {:p} do container {:p}",
+                                    static_cast< void* >( f.buf ), c );
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+            f.used = false;
         }
     }
 
@@ -1076,6 +1877,13 @@ namespace br_carretas
     // 288 - despeja refs e tipos dos elementos de lane p/ identificar o que sao
     void lane_dump_refs( void* trl )
     {
+        loose_pos_t loose[ max_trailers * 3 ];
+        const int nloose = lane_loose_positions( loose, max_trailers * 3 );
+        for ( int li = 0; li < nloose; ++li )
+        {
+            CCore::g_instance->info( "lane dump: carreta solta {} em ({:.1f},{:.1f})",
+                                     li, loose[ li ].x, loose[ li ].z );
+        }
         int idx = 0, shown = 0;
         uint64_t ovt[ 16 ] = {};
         int ovt_n[ 16 ] = {};
@@ -1116,14 +1924,26 @@ namespace br_carretas
                     if ( shown < 12 )
                     {
                         ++shown;
+                        float ex = 0.f, ez = 0.f, ecoord = 0.f;
+                        __try
+                        {
+                            const float* f = reinterpret_cast< const float* >(
+                                static_cast< uint8_t* >( el ) + 0x28 );
+                            ex = f[ 0 ];
+                            ez = f[ 1 ];
+                            ecoord = *reinterpret_cast< const float* >(
+                                static_cast< uint8_t* >( el ) + 0x90 );
+                        }
+                        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
                         CCore::g_instance->info(
-                            "lane el {:p} rec_vtbl=+0x{:X} own={:p} own_vtbl=+0x{:X}",
+                            "lane el {:p} rec_vtbl=+0x{:X} own={:p} own_vtbl=+0x{:X} pos=({:.1f},{:.1f}) coord={:.1f} ours={}",
                             el,
                             recvt >= exe_base() && recvt < exe_base() + 0x4000000
                                 ? recvt - exe_base() : recvt,
                             own,
                             ownvt >= exe_base() && ownvt < exe_base() + 0x4000000
-                                ? ownvt - exe_base() : ownvt );
+                                ? ownvt - exe_base() : ownvt,
+                            ex, ez, ecoord, lane_el_is_ours( el ) ? 1 : 0 );
                     }
                     auto scan = [ & ]( void* obj, const char* tag )
                     {
@@ -1227,6 +2047,8 @@ namespace br_carretas
     void lane_tracking_reset()
     {
         for ( auto& c : lane_containers ) c = nullptr;
+        for ( auto& m : lane_cont_max ) m = 0;
+        for ( auto& f : lane_fakes ) f.used = false;
         for ( auto& nd : lane_nodes ) nd = nullptr;
         for ( auto& e : lane_known_nodes ) { e.node = nullptr; e.container = nullptr; }
         lane_prune_frames = 0;
@@ -1360,6 +2182,8 @@ namespace br_carretas
         auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( node ) + 0x28 );
         const uint64_t n = ( arr != nullptr && cnt != nullptr ) ? *cnt : 0;
         if ( arr == nullptr || n == 0 || n >= 0x10000 ) return;
+        loose_pos_t loose[ max_trailers * 3 ];
+        const int nloose = lane_loose_positions( loose, max_trailers * 3 );
         for ( uint64_t k = 0; k < n; ++k )
         {
             void* el = arr[ k ];
@@ -1371,7 +2195,9 @@ namespace br_carretas
                 {
                     const uint64_t rvt = *reinterpret_cast< const uint64_t* >(
                         static_cast< uint8_t* >( el ) + 0x80 );
-                    if ( rvt >= exe_base() && rvt < exe_base() + 0x4000000 )
+                    if ( rvt >= exe_base() && rvt < exe_base() + 0x4000000 &&
+                         !lane_el_is_ours( el ) &&
+                         !lane_el_near_loose( el, loose, nloose ) )
                     {
                         std::memmove( arr + k, arr + k + 1, ( n - k - 1 ) * sizeof( void* ) );
                         arr[ n - 1 ] = nullptr;
@@ -1455,6 +2281,8 @@ namespace br_carretas
             CCore::g_instance->info( "sec reg {:p}: vetor ilegivel - esvaziado", reg );
             return;
         }
+        loose_pos_t loose[ max_trailers * 3 ];
+        const int nloose = lane_loose_positions( loose, max_trailers * 3 );
         for ( uint64_t i = 0; i < n; ++i )
         {
             void* el = arr[ i ];
@@ -1473,7 +2301,8 @@ namespace br_carretas
                 }
                 __except ( EXCEPTION_EXECUTE_HANDLER ) { dead = true; }
             }
-            if ( !dead ) continue;
+            if ( !dead || lane_el_is_ours( el ) ||
+                 lane_el_near_loose( el, loose, nloose ) ) continue;
             CCore::g_instance->info( "sec reg {:p}: elemento morto {:p} removido (slot {})", reg, el, i );
             std::memmove( arr + i, arr + i + 1, ( n - i - 1 ) * sizeof( void* ) );
             arr[ n - 1 ] = nullptr;

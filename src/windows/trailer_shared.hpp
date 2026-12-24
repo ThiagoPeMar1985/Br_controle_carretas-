@@ -157,6 +157,10 @@ namespace br_carretas
         { 0x1401E7600, 0x1401e7810, ( const uint8_t* )"\x48\x83\xec\x48\x48\x3b\x15\xbd\x4a\x5b\x02\x73\x13\x48\x69\xc2\x28\x01\x00\x00", 20 },
         // 289 - registro de elementos default (dado: usado quando o tipo é 0xFFFF)
         { 0x1427BB558, 0x14279d558, nullptr, 0 },
+        // 290 - chain_walk - validador recursivo da corrente física (+0x68)
+        { 0x141284AE0, 0x141284ae0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x20\x48\x8b\xda\x49\x8b\xf8\x48\x8b\x52\x68", 24 },
+        // 291 - chain_look - buscador de nó que anda +0x68 em laço e congela num anel
+        { 0x1412FB6D0, 0x1412fb6d0, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x10\x48\x89\x78\x18\x4c\x89\x70\x20\x55\x48\x8d\x68\xa1", 24 },
     };
 
     // 030 - confere o endereço fixo contra a assinatura (cache por chamada)
@@ -391,6 +395,8 @@ namespace br_carretas
     inline std::shared_ptr< CFunctionHook > phys_link_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > chain_accum_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > chain_maint_hook = nullptr;
+    inline std::shared_ptr< CFunctionHook > chain_walk_hook = nullptr;
+    inline std::shared_ptr< CFunctionHook > chain_look_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > purecall_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trigger_action_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trailer_disconnect_hook = nullptr;
@@ -419,6 +425,7 @@ namespace br_carretas
 
     inline std::atomic< bool > lane_guard_on{ false };
     inline std::atomic< uint32_t > sec_prune_until{ 0 };
+    inline std::atomic< uint32_t > lane_write_after{ 0 };
 
     // a poda do registro de seção só vive 2s por evento de atrelar/desatrelar
     inline void arm_sec_prune()
@@ -435,6 +442,7 @@ namespace br_carretas
         if ( !settings::g_settings.cargo_restore ) return;
         lane_guard_on.store( true, std::memory_order_release );
         lane_prune_frames = 1;
+        lane_write_after.store( GetTickCount() + 500, std::memory_order_release );
         arm_sec_prune();
     }
 
@@ -939,6 +947,21 @@ namespace br_carretas
         float pos4[ 4 ] = {};
     };
     inline ghost_watch_t ghost_watch[ 16 ] = {};
+
+    // elo de claim cortado no engate: dono/alvo + posicoes - o obstaculo
+    // ressuscitado e reposicionado na traseira do dono (lado do alvo)
+    struct claim_cut_t
+    {
+        void* owner = nullptr;
+        void* target = nullptr;
+        void* el = nullptr;
+        void* container = nullptr;
+        bool in_list = false;
+        bool lost_logged = false;
+        float ox = 0.f, oz = 0.f, tx = 0.f, tz = 0.f;
+    };
+    inline claim_cut_t claim_cuts[ 16 ] = {};
+    inline int claim_cuts_n = 0;
 
     // sonda do corpo físico: pos(+0xA0) e vel(+0xD0) do corpo interno
     inline bool phys_probe( void* trailer, float pos4[ 4 ], float vel4[ 4 ], void** innerp )
