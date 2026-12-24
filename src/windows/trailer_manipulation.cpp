@@ -1501,10 +1501,10 @@ namespace br_carretas
         else
         {
 
-        static const char* tab_names[] = { "Teclas", "Direcionais", "Carretas", "Opções", "Licença", "Logs", "Debug" };
+        static const char* tab_names[] = { "Teclas", "Direcionais", "Carretas", "Opções", "Licença", "Logs" };
         const float tab_width = ( ImGui::GetContentRegionAvail().x
-            - ImGui::GetStyle().ItemSpacing.x * 6.f ) / 7.f;
-        for ( int t = 0; t < 7; ++t )
+            - ImGui::GetStyle().ItemSpacing.x * 5.f ) / 6.f;
+        for ( int t = 0; t < 6; ++t )
         {
             if ( t > 0 ) ImGui::SameLine();
             const bool open = settings::g_settings.ui_tab == t;

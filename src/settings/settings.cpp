@@ -1,6 +1,5 @@
 #include "settings.hpp"
 
-#include <ShlObj.h>
 #include <filesystem>
 #include <utility>
 #include <intrin.h>
@@ -145,16 +144,27 @@ namespace br_carretas::settings
             return vk == UINT_MAX ? UINT_MAX : mods | vk;
         }
 
+        std::filesystem::path plugin_dir_path()
+        {
+            HMODULE self = nullptr;
+            if ( !GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                     reinterpret_cast< LPCWSTR >( &plugin_dir_path ),
+                                     &self ) )
+            {
+                return {};
+            }
+            wchar_t dir[ MAX_PATH ] = {};
+            GetModuleFileNameW( self, dir, MAX_PATH );
+            return std::filesystem::path( dir ).parent_path();
+        }
+
+        // settings.ini mora ao lado da dll na pasta plugins
         std::filesystem::path settings_path()
         {
-            PWSTR appdata = nullptr;
-            std::filesystem::path path;
-            if ( SUCCEEDED( SHGetKnownFolderPath( FOLDERID_RoamingAppData, 0, nullptr, &appdata ) ) )
-            {
-                path = std::filesystem::path( appdata ) / L"br_controle_de_carretas" / L"settings.ini";
-            }
-            CoTaskMemFree( appdata );
-            return path;
+            const auto dir = plugin_dir_path();
+            if ( dir.empty() ) return {};
+            return dir / L"settings.ini";
         }
 
         // a br-settings.ini shipped next to the dll lets a release preset
@@ -163,17 +173,9 @@ namespace br_carretas::settings
         // sharing the same plugins folder
         std::filesystem::path plugin_dir_settings_path()
         {
-            HMODULE self = nullptr;
-            if ( !GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                     reinterpret_cast< LPCWSTR >( &plugin_dir_settings_path ),
-                                     &self ) )
-            {
-                return {};
-            }
-            wchar_t dir[ MAX_PATH ] = {};
-            GetModuleFileNameW( self, dir, MAX_PATH );
-            return std::filesystem::path( dir ).parent_path() / L"br-settings.ini";
+            const auto dir = plugin_dir_path();
+            if ( dir.empty() ) return {};
+            return dir / L"br-settings.ini";
         }
     }
 

@@ -10,36 +10,35 @@ Legenda: `[ ]` = falta checar · `[X]` = funciona · `[F]` = falha
 
 ## 1. Desatrelar e atrelar (tecla T / janela do plugin)
 
-Estado (22/12): **os botões de desatrelar funcionam**. Falta validar o
-ciclo completo sem gerar erros (o item que o usuário apontou como
-pendente). Itens abaixo aguardam o teste do ciclo completo:
+Estado (24/12): **ciclo completo validado pelo usuário** — desatrelar e
+atrelar funcionam, tudo ok.
 
-- [ ] 1.1 — Desatrelar a Carreta 1 (T0) do cavalo NA RUA: ela fica parada
+- [X] 1.1 — Desatrelar a Carreta 1 (T0) do cavalo NA RUA: ela fica parada
       no lugar, visível, e não sai rodando.
-- [ ] 1.2 — Desatrelar a Carreta 2 (T1) da Carreta 1: só ela solta; a
+- [X] 1.2 — Desatrelar a Carreta 2 (T1) da Carreta 1: só ela solta; a
       Carreta 3 e o resto não mexem.
-- [ ] 1.3 — Desatrelar a Carreta 3 (T2) da Carreta 2: só ela solta.
-- [ ] 1.4 — Reatrelar cada uma de volta (na ordem): todas voltam a
+- [X] 1.3 — Desatrelar a Carreta 3 (T2) da Carreta 2: só ela solta.
+- [X] 1.4 — Reatrelar cada uma de volta (na ordem): todas voltam a
       funcionar — engata, anda, freia normal.
-- [ ] 1.5 — Mangueira: ao desatrelar uma aresta, a mangueira DAQUELA aresta
+- [X] 1.5 — Mangueira: ao desatrelar uma aresta, a mangueira DAQUELA aresta
       some; ao reatrelar, ela volta. Nenhuma mangueira fantasma pendurada.
-- [ ] 1.6 — Pé de apoio: desce sozinho quando a carreta solta; sobe
+- [X] 1.6 — Pé de apoio: desce sozinho quando a carreta solta; sobe
       sozinho quando reatrela.
-- [ ] 1.7 — Freio: a carreta solta fica presa no lugar (não desce ladeira,
+- [X] 1.7 — Freio: a carreta solta fica presa no lugar (não desce ladeira,
       não é empurrada).
-- [ ] 1.8 — Luz: desatrelar uma aresta apaga as luzes que vinham por ela;
+- [X] 1.8 — Luz: desatrelar uma aresta apaga as luzes que vinham por ela;
       reatrelar acende de novo.
-- [ ] 1.9 — O mesmo ciclo funciona DENTRO DA EMPRESA (pátio).
-- [ ] 1.10 — Desatrelar/reatrelar várias vezes seguidas, sem crash e sem
+- [X] 1.9 — O mesmo ciclo funciona DENTRO DA EMPRESA (pátio).
+- [X] 1.10 — Desatrelar/reatrelar várias vezes seguidas, sem crash e sem
       a carreta sumir.
 
 ## 2. Câmera 2 (câmera de perseguição)
 
-- [ ] 2.1 — Com o conjunto completo, a câmera segue ATRÁS DA ÚLTIMA
+- [X] 2.1 — Com o conjunto completo, a câmera segue ATRÁS DA ÚLTIMA
       carreta da corrente.
-- [ ] 2.2 — Desatrelar a última: a câmera passa a seguir a anterior.
-- [ ] 2.3 — Zoom com a roda do mouse funciona (aproxima e afasta).
-- [ ] 2.4 — A câmera não reseta nem treme ao trocar de carreta na corrente.
+- [X] 2.2 — Desatrelar a última: a câmera passa a seguir a anterior.
+- [X] 2.3 — Zoom com a roda do mouse funciona (aproxima e afasta).
+- [X] 2.4 — A câmera não reseta nem treme ao trocar de carreta na corrente.
 
 ## 3. Carga e descarga (doca)
 
@@ -53,9 +52,9 @@ por aresta do USA + o G3 atrasado funcionando.
 - [X] 3.2 — Carregar com carretas separadas: as posições se mantêm.
 - [X] 3.3 — Com o par unido (T1+T2 engatadas entre si, soltas do cavalo):
       o par volta junto, cada uma na sua pose.
-- [ ] 3.4 — Cavalo+T0 atrelados e T2 solta longe: cada parte volta no
+- [X] 3.4 — Cavalo+T0 atrelados e T2 solta longe: cada parte volta no
       lugar certo.
-- [ ] 3.5 — Abandono de carga e devolução da carreta: sem problema.
+- [X] 3.5 — Abandono de carga e devolução da carreta: sem problema.
 
 ## 4. Teleportes (o sistema do bloqueio)
 
@@ -71,21 +70,18 @@ funcionam" — com o código aprovado restaurado).
 - [X] 4.5 — Câmera zero (Ctrl+F9): bloqueado, o cavalo fica no lugar.
 - [X] 4.6 — Devolução da carreta na garagem: funciona corretamente.
       Validado (22/12) com a carreta ENGATADA e com a carreta SEPARADA.
-- [ ] 4.7 — Compra de itens na oficina: o jogo reconstrói a carreta e
+- [X] 4.7 — Compra de itens na oficina: o jogo reconstrói a carreta e
       nada quebra (sem carreta invisível, sem crash).
 
 ## 5. Tráfego
 
-- [ ] 5.1 — Carreta solta na rodovia: os carros VÊM ela como obstáculo,
+- [X] 5.1 — Carreta solta na rodovia: os carros VÊM ela como obstáculo,
       param e esperam (não atravessam).
 
 ## 6. Controles da carreta (sliders e teclas)
 
-- [?] 6.1 — "Carreta freia mais" (slider): no 0 com carreta vazia, sem
-      diferença (esperado — 0 = nativo). No 200 "parece que funciona".
-      FALTA TESTE DIRETO: comparar a frenagem no 0 vs no 200.
-- [?] 6.2 — "Compressor" (slider): o compressor original funciona; o
-      boost funciona "vez ou outra" (intermitente) — rever.
+- [X] 6.1 — "Carreta freia mais" (slider): funciona.
+- [X] 6.2 — "Compressor" (slider): funciona.
 - [X] 6.3 — Eixos erguíveis: funciona por carreta separadamente.
       Observação: eixos no chão + carreta vazia = todas as rodas travam;
       com o eixo no alto, só segura depois de um tempo travando os eixos.
@@ -93,7 +89,7 @@ funcionam" — com o código aprovado restaurado).
 - [X] 6.5 — Suspensão (slider): salvar a suspensão na tela de carretas
       funciona.
 - [X] — Tela de teclas: tudo funciona. Opções: funciona.
-- [?] — Vazamento de ar: deve funcionar (sem teste dedicado ainda).
+- [X] — Vazamento de ar: funciona.
 
 ---
 

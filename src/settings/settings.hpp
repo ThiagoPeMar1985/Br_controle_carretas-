@@ -100,7 +100,7 @@ namespace br_carretas::settings
     constexpr UINT KEY_JOYSTICK  = 0x01000000;
     constexpr UINT KEY_CODE_MASK = 0x000000FF;
 
-    // %APPDATA%\br_controle_de_carretas\settings.ini, shared by ETS2 and ATS
+    // settings.ini ao lado da dll (pasta plugins de cada jogo)
     void load();
     void save();
 
