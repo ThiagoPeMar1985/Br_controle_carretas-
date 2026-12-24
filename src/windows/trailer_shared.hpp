@@ -426,6 +426,7 @@ namespace br_carretas
     inline std::atomic< bool > lane_guard_on{ false };
     inline std::atomic< uint32_t > sec_prune_until{ 0 };
     inline std::atomic< uint32_t > lane_write_after{ 0 };
+    inline std::atomic< uint32_t > lane_monitor_until{ 0 };
 
     // a poda do registro de seção só vive 2s por evento de atrelar/desatrelar
     inline void arm_sec_prune()
@@ -443,6 +444,7 @@ namespace br_carretas
         lane_guard_on.store( true, std::memory_order_release );
         lane_prune_frames = 1;
         lane_write_after.store( GetTickCount() + 500, std::memory_order_release );
+        lane_monitor_until.store( GetTickCount() + 10000, std::memory_order_release );
         arm_sec_prune();
     }
 

@@ -775,10 +775,6 @@ namespace br_carretas
         {
             --lane_prune_frames;
         }
-        if ( settings::g_settings.cargo_restore ) lane_sweep_containers();
-        // if ( settings::g_settings.cargo_restore ) parked_flag_rewrite_update();
-        pt[ 3 ] = __rdtsc();
-
         bool any_loose = false;
         for ( const void* d : detached_trailers ) if ( d != nullptr ) { any_loose = true; break; }
         for ( const void* d : plugin_detached ) if ( !any_loose && d != nullptr ) { any_loose = true; break; }
@@ -787,6 +783,18 @@ namespace br_carretas
             void* t = canon[ i ];
             if ( plausible_object( t ) && ( joint( t ) == nullptr || detached_idx[ i ] ) ) any_loose = true;
         }
+        // o monitor liga no instante do desatrelamento e dorme 10s depois
+        // do ultimo atrelamento - com tudo engatado, zero varredura
+        const DWORD ms_now = GetTickCount();
+        if ( any_loose )
+            lane_monitor_until.store( ms_now + 10000, std::memory_order_release );
+        if ( settings::g_settings.cargo_restore &&
+             static_cast< int32_t >( ms_now - lane_monitor_until.load( std::memory_order_acquire ) ) < 0 )
+        {
+            lane_sweep_containers();
+        }
+        // if ( settings::g_settings.cargo_restore ) parked_flag_rewrite_update();
+        pt[ 3 ] = __rdtsc();
         // a guarda arma so por EVENTO (arm_lane_guard no desengate) ou na
         // janela de prune - o estado "carreta solta" re-armava a cada frame
         // e a toll do hook voltava perpetua (a espiral que derrubava o FPS)
