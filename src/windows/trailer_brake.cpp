@@ -278,6 +278,139 @@ namespace br_carretas
         }
     }
 
+    namespace
+    {
+        void* anchor_veh[ max_trailers + 1 ] = {};
+        float anchor_pose[ max_trailers + 1 ][ 8 ] = {};
+        bool anchor_was_jointed[ max_trailers ] = {};
+        uint32_t anchor_free_frames[ max_trailers ] = {};
+    }
+
+    // 217 - freio de mao proporcional a massa + ancora de pose: com o comboio
+    // quase parado, restaura posicao/rotacao e zera velocidades por frame
+    void parking_hold_update()
+    {
+        if ( !parking_brake_on.load( std::memory_order_relaxed ) )
+        {
+            for ( int s = 0; s <= ( int )max_trailers; ++s ) anchor_veh[ s ] = nullptr;
+            return;
+        }
+        const auto hold = []( void* veh, const float mass )
+        {
+            if ( veh == nullptr || !readable_ptr( veh ) ) return;
+            const float factor = ( std::min )( 1.f + mass / 20000.f, 8.f );
+            float& brake = prism::offsets::field< float >( veh, prism::offsets::trailer_brake );
+            if ( brake < factor )
+            {
+                brake = factor;
+                prism::offsets::field< uint8_t >( veh, prism::offsets::trailer_brake_forced ) = 1;
+            }
+        };
+        float pushed = 0.f;
+        for ( uint32_t i = 0; i < max_trailers; ++i )
+        {
+            void* t = canon[ i ];
+            if ( t == nullptr || !readable_ptr( t ) || !is_trailer_obj( t ) ) continue;
+            void* ch = readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x1F8 )
+                ? prism::offsets::field< void* >( t, 0x1F8 ) : nullptr;
+            const float mass = ch != nullptr && readable_ptr( ch )
+                ? prism::offsets::field< float >( ch, 0x18C ) : 0.f;
+            pushed += mass;
+            hold( t, mass );
+        }
+        auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+        if ( truck == nullptr || !readable_ptr( truck ) || is_trailer_obj( truck ) ) return;
+        void* tch = readable_ptr( reinterpret_cast< uint8_t* >( truck ) + 0x1F8 )
+            ? prism::offsets::field< void* >( truck, 0x1F8 ) : nullptr;
+        const float tmass = tch != nullptr && readable_ptr( tch )
+            ? prism::offsets::field< float >( tch, 0x18C ) : 0.f;
+        hold( truck, tmass + pushed );
+
+        // transicao de engate: peca mudou de estado ou desengate nativo em
+        // curso - nada ancorado ate o conjunto acomodar (~1,5s estavel)
+        bool transition = pending_native_detach != nullptr;
+        for ( int s = 0; s < ( int )max_trailers; ++s )
+        {
+            void* veh = canon[ s ];
+            const bool jointed_now = veh != nullptr && readable_ptr( veh ) &&
+                is_trailer_obj( veh ) && veh != pending_native_detach &&
+                joint( veh ) != nullptr;
+            if ( jointed_now != anchor_was_jointed[ s ] )
+            {
+                anchor_was_jointed[ s ] = jointed_now;
+                anchor_free_frames[ s ] = 0;
+            }
+            if ( anchor_free_frames[ s ] < 90 ) ++anchor_free_frames[ s ];
+            if ( anchor_free_frames[ s ] < 90 ) transition = true;
+        }
+
+        const auto inner_of = []( void* veh ) -> uint8_t*
+        {
+            uint8_t* ib = nullptr;
+            __try
+            {
+                void* body = *reinterpret_cast< void** >( static_cast< uint8_t* >( veh ) + 0x30 );
+                if ( body != nullptr && readable_ptr( body ) )
+                    ib = *reinterpret_cast< uint8_t** >( static_cast< uint8_t* >( body ) + 0xF8 );
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) { ib = nullptr; }
+            return ib != nullptr && readable_ptr( ib ) ? ib : nullptr;
+        };
+        uint8_t* tib = inner_of( truck );
+        if ( tib == nullptr ) return;
+        const float* tv = reinterpret_cast< const float* >( tib + 0xD0 );
+        if ( tv[ 0 ] * tv[ 0 ] + tv[ 1 ] * tv[ 1 ] + tv[ 2 ] * tv[ 2 ] >= 0.25f )
+        {
+            for ( int s = 0; s <= ( int )max_trailers; ++s ) anchor_veh[ s ] = nullptr;
+            return;
+        }
+        if ( transition )
+        {
+            for ( int s = 0; s <= ( int )max_trailers; ++s ) anchor_veh[ s ] = nullptr;
+            return;
+        }
+        for ( int s = 0; s <= ( int )max_trailers; ++s )
+        {
+            const bool trailer_slot = s != ( int )max_trailers;
+            void* veh = trailer_slot ? canon[ s ] : truck;
+            const bool holdable = veh != nullptr && readable_ptr( veh ) &&
+                ( !trailer_slot ||
+                  ( is_trailer_obj( veh ) && anchor_was_jointed[ s ] &&
+                    anchor_free_frames[ s ] >= 90 ) );
+            if ( !holdable )
+            {
+                anchor_veh[ s ] = nullptr;
+                continue;
+            }
+            uint8_t* ib = inner_of( veh );
+            if ( ib == nullptr ) { anchor_veh[ s ] = nullptr; continue; }
+            __try
+            {
+                float* bp = reinterpret_cast< float* >( ib + 0xA0 );
+                float* br = reinterpret_cast< float* >( ib + 0xB0 );
+                float* bv = reinterpret_cast< float* >( ib + 0xD0 );
+                float* bw = reinterpret_cast< float* >( ib + 0xE0 );
+                const float dx = bp[ 0 ] - anchor_pose[ s ][ 0 ];
+                const float dy = bp[ 1 ] - anchor_pose[ s ][ 1 ];
+                const float dz = bp[ 2 ] - anchor_pose[ s ][ 2 ];
+                if ( anchor_veh[ s ] != veh || dx * dx + dy * dy + dz * dz > 2.25f )
+                {
+                    for ( int k = 0; k < 4; ++k ) { anchor_pose[ s ][ k ] = bp[ k ]; anchor_pose[ s ][ 4 + k ] = br[ k ]; }
+                    anchor_veh[ s ] = veh;
+                }
+                else
+                {
+                    for ( int k = 0; k < 4; ++k ) { bp[ k ] = anchor_pose[ s ][ k ]; br[ k ] = anchor_pose[ s ][ 4 + k ]; }
+                }
+                for ( int k = 0; k < 4; ++k ) bv[ k ] = 0.f;
+                for ( int k = 0; k < 3; ++k ) bw[ k ] = 0.f;
+            }
+            __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        }
+    }
+
     // 216 - freio de mão nas peças estacionadas do comboio
     void update_convoy_brakes( void* truck, const bool* in_convoy )
     {

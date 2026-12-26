@@ -909,9 +909,15 @@ namespace br_carretas
         const int idx = lane_ptr_canon( p );
         if ( idx < 0 ) return false;
         void* t = canon[ idx ];
-        return detached_idx[ idx ] ||
-               ( joint( t ) == nullptr &&
-                 prism::offsets::field< void* >( t, 0x1080 ) == nullptr );
+        if ( detached_idx[ idx ] ) return true;
+        bool loose = false;
+        __try
+        {
+            loose = joint( t ) == nullptr &&
+                    prism::offsets::field< void* >( t, 0x1080 ) == nullptr;
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return loose;
     }
 
     // elemento nosso: qualquer campo dele (ou do registro, do dono ou do host)
@@ -1223,12 +1229,13 @@ namespace br_carretas
             "lane el na traseira: {:p} coord {:.1f} -> {:.1f}", el, ecoord, rear );
     }
 
-    // clones do obstaculo: copia byte a byte do elemento vivo com outra
-    // coordenada - a carreta solta fica com frente/meio/traseira na lista
-    // nativa; quando nao houver carreta solta perto todos saem da pista
+    // clones do obstaculo: elemento morto real do mesmo container
+    // ressuscitado e reposicionado - objeto completo, com todos os
+    // ponteiros internos validos; vt guarda o selo morto para repor
     struct lane_fake_t
     {
-        alignas( 16 ) uint8_t buf[ 0x100 ];
+        void* el = nullptr;
+        uint64_t vt = 0;
         void* container = nullptr;
         void* owner = nullptr;
         float fx = 0.f, fz = 0.f;
@@ -1236,14 +1243,11 @@ namespace br_carretas
     };
     lane_fake_t lane_fakes[ 16 ] = {};
 
-    // o ponteiro e um clone nosso - a varredura ignora clones (saida e manual)
+    // o ponteiro e um elemento nosso reutilizado - a varredura ignora
     bool lane_el_is_fake( const void* el )
     {
-        const auto p = reinterpret_cast< uintptr_t >( el );
         for ( auto& f : lane_fakes )
-            if ( p >= reinterpret_cast< uintptr_t >( f.buf ) &&
-                 p < reinterpret_cast< uintptr_t >( f.buf ) + sizeof( f.buf ) )
-                return true;
+            if ( f.used && f.el == el ) return true;
         return false;
     }
 
@@ -1339,18 +1343,44 @@ namespace br_carretas
             if ( slot == nullptr ) return;
             __try
             {
-                memcpy( slot->buf, el, sizeof( slot->buf ) );
-                *reinterpret_cast< float* >( slot->buf + 0x90 ) = wanted[ w ];
-                *reinterpret_cast< float* >( slot->buf + 0x28 ) =
+                void* host = nullptr;
+                for ( uint64_t i = 0; i < *cnt && i < 0x10000; ++i )
+                {
+                    void* o = arr[ i ];
+                    if ( o == nullptr || o == el || lane_el_is_fake( o ) ) continue;
+                    const uint64_t vt = *reinterpret_cast< const uint64_t* >( o );
+                    if ( vt >= exe_base() && vt < exe_base() + 0x4000000 ) continue;
+                    bool cut = false;
+                    const int cuts = claim_cuts_n < 16 ? claim_cuts_n : 16;
+                    for ( int ci = 0; ci < cuts; ++ci )
+                        if ( claim_cuts[ ci ].el == o ) { cut = true; break; }
+                    if ( cut ) continue;
+                    host = o;
+                    break;
+                }
+                if ( host == nullptr ) return;
+                const uint64_t dead_vt =
+                    *reinterpret_cast< const uint64_t* >( host );
+                if ( !lane_el_revive( host ) )
+                {
+                    const uint64_t gvt = lane_el_vtbl_guess( host );
+                    if ( gvt == 0 ) continue;
+                    *reinterpret_cast< uint64_t* >( host ) = gvt;
+                    lane_vtbl_remember( host, gvt );
+                }
+                const auto* e = static_cast< const uint8_t* >( el );
+                auto* h = static_cast< uint8_t* >( host );
+                *reinterpret_cast< void** >( h + 0x80 ) =
+                    *reinterpret_cast< void* const* >( e + 0x80 );
+                *reinterpret_cast< void** >( h + 0x88 ) =
+                    *reinterpret_cast< void* const* >( e + 0x88 );
+                *reinterpret_cast< float* >( h + 0x90 ) = wanted[ w ];
+                *reinterpret_cast< float* >( h + 0x28 ) =
                     ex + tx * ( wanted[ w ] - ecoord );
-                *reinterpret_cast< float* >( slot->buf + 0x2C ) =
+                *reinterpret_cast< float* >( h + 0x2C ) =
                     ez + tz * ( wanted[ w ] - ecoord );
-                uint64_t max = 0;
-                for ( int cx = 0; cx < 128; ++cx )
-                    if ( lane_containers[ cx ] == container ) { max = lane_cont_max[ cx ]; break; }
-                if ( *cnt >= max || *cnt >= 0x10000 ) return;
-                arr[ *cnt ] = slot->buf;
-                *cnt += 1;
+                slot->el = host;
+                slot->vt = dead_vt;
                 slot->container = container;
                 slot->owner = owner;
                 slot->fx = px;
@@ -1359,7 +1389,7 @@ namespace br_carretas
                 ++have;
                 CCore::g_instance->info(
                     "lane obstaculo extra: {:p} coord {:.1f} no container {:p}",
-                    static_cast< void* >( slot->buf ), wanted[ w ], container );
+                    host, wanted[ w ], container );
             }
             __except ( EXCEPTION_EXECUTE_HANDLER ) { return; }
         }
@@ -1532,7 +1562,16 @@ namespace br_carretas
                 int doomed_n = 1;
                 for ( auto& f : lane_fakes )
                     if ( f.used && f.owner == cc.owner )
-                        doomed[ doomed_n++ ] = f.buf;
+                    {
+                        __try
+                        {
+                            if ( readable_ptr( f.el ) )
+                                *reinterpret_cast< uint64_t* >( f.el ) = f.vt;
+                        }
+                        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+                        f.used = false;
+                        f.el = nullptr;
+                    }
                 for ( int d = 0; d < doomed_n; ++d )
                 {
                     __try
@@ -1559,17 +1598,10 @@ namespace br_carretas
                     }
                     __except ( EXCEPTION_EXECUTE_HANDLER ) {}
                 }
-                for ( auto& f : lane_fakes )
-                    if ( f.used && f.owner == cc.owner ) f.used = false;
                 cc.el = nullptr;
                 continue;
             }
-            if ( cc.in_list )
-            {
-                lane_make_fakes( cc.el, cc.owner, cc.container,
-                                 cc.tx - cc.ox, cc.tz - cc.oz, cc.ox, cc.oz );
-                continue;
-            }
+            if ( cc.in_list ) continue;
             bool ok = false;
             __try
             {
@@ -1615,19 +1647,18 @@ namespace br_carretas
                     cc.el, cc.owner, cc.target );
             }
         }
-        // cada carreta solta fica com frente, meio e traseira na pista: o
-        // seed e o elemento vivo que referencia ela, ou o vizinho vivo mais
-        // perto quando o jogo removeu todos os elementos dela
-        for ( int s = 0; s < nseeds; ++s )
-        {
-            float p4[ 4 ] = {}, v4[ 4 ] = {};
-            float px = 0.f, pz = 0.f;
-            if ( phys_probe( seeds[ s ].t, p4, v4, nullptr ) ) { px = p4[ 0 ]; pz = p4[ 2 ]; }
-            lane_make_fakes( seeds[ s ].el, seeds[ s ].t, seeds[ s ].c,
-                             0.f, 0.f, px, pz );
-        }
+        // clone so nasce quando a carreta perdeu o obstaculo: nenhum
+        // elemento vivo referencia ela - cobre frente e traseira pelo
+        // vizinho vivo mais perto
         for ( int i = 0; i < nloose; ++i )
         {
+            bool covered = false;
+            for ( int s = 0; s < nseeds && !covered; ++s )
+                if ( seeds[ s ].t == loose[ i ].t ) covered = true;
+            for ( int ci = 0; ci < ncuts && !covered; ++ci )
+                if ( claim_cuts[ ci ].in_list && claim_cuts[ ci ].owner == loose[ i ].t )
+                    covered = true;
+            if ( covered ) continue;
             void* best = nullptr;
             void* bc = nullptr;
             float bd = 144.f;
@@ -1681,32 +1712,17 @@ namespace br_carretas
             if ( !gone ) continue;
             __try
             {
-                void* c = f.container;
-                if ( c != nullptr && readable_ptr( c ) )
+                if ( readable_ptr( f.el ) )
                 {
-                    void** arr = *reinterpret_cast< void*** >( static_cast< uint8_t* >( c ) + 8 );
-                    auto* cnt = reinterpret_cast< uint64_t* >( static_cast< uint8_t* >( c ) + 0x10 );
-                    if ( arr != nullptr && cnt != nullptr )
-                    {
-                        for ( uint64_t k = 0; k < *cnt && k < 0x10000; ++k )
-                        {
-                            if ( arr[ k ] == f.buf )
-                            {
-                                std::memmove( arr + k, arr + k + 1,
-                                              ( *cnt - k - 1 ) * sizeof( void* ) );
-                                arr[ *cnt - 1 ] = nullptr;
-                                *cnt -= 1;
-                                CCore::g_instance->info(
-                                    "lane obstaculo liberado: clone {:p} do container {:p}",
-                                    static_cast< void* >( f.buf ), c );
-                                break;
-                            }
-                        }
-                    }
+                    *reinterpret_cast< uint64_t* >( f.el ) = f.vt;
+                    CCore::g_instance->info(
+                        "lane obstaculo liberado: clone {:p} do container {:p}",
+                        f.el, f.container );
                 }
             }
             __except ( EXCEPTION_EXECUTE_HANDLER ) {}
             f.used = false;
+            f.el = nullptr;
         }
     }
 
@@ -2048,7 +2064,7 @@ namespace br_carretas
     {
         for ( auto& c : lane_containers ) c = nullptr;
         for ( auto& m : lane_cont_max ) m = 0;
-        for ( auto& f : lane_fakes ) f.used = false;
+        for ( auto& f : lane_fakes ) { f.used = false; f.el = nullptr; }
         for ( auto& nd : lane_nodes ) nd = nullptr;
         for ( auto& e : lane_known_nodes ) { e.node = nullptr; e.container = nullptr; }
         lane_prune_frames = 0;

@@ -1,5 +1,6 @@
 #include "settings.hpp"
 
+#include <ShlObj.h>
 #include <filesystem>
 #include <utility>
 #include <intrin.h>
@@ -144,27 +145,16 @@ namespace br_carretas::settings
             return vk == UINT_MAX ? UINT_MAX : mods | vk;
         }
 
-        std::filesystem::path plugin_dir_path()
-        {
-            HMODULE self = nullptr;
-            if ( !GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                                     reinterpret_cast< LPCWSTR >( &plugin_dir_path ),
-                                     &self ) )
-            {
-                return {};
-            }
-            wchar_t dir[ MAX_PATH ] = {};
-            GetModuleFileNameW( self, dir, MAX_PATH );
-            return std::filesystem::path( dir ).parent_path();
-        }
-
-        // settings.ini mora ao lado da dll na pasta plugins
         std::filesystem::path settings_path()
         {
-            const auto dir = plugin_dir_path();
-            if ( dir.empty() ) return {};
-            return dir / L"settings.ini";
+            PWSTR appdata = nullptr;
+            std::filesystem::path path;
+            if ( SUCCEEDED( SHGetKnownFolderPath( FOLDERID_RoamingAppData, 0, nullptr, &appdata ) ) )
+            {
+                path = std::filesystem::path( appdata ) / L"br_controle_de_carretas" / L"settings.ini";
+            }
+            CoTaskMemFree( appdata );
+            return path;
         }
 
         // a br-settings.ini shipped next to the dll lets a release preset
@@ -173,9 +163,17 @@ namespace br_carretas::settings
         // sharing the same plugins folder
         std::filesystem::path plugin_dir_settings_path()
         {
-            const auto dir = plugin_dir_path();
-            if ( dir.empty() ) return {};
-            return dir / L"br-settings.ini";
+            HMODULE self = nullptr;
+            if ( !GetModuleHandleExW( GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                         GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                     reinterpret_cast< LPCWSTR >( &plugin_dir_settings_path ),
+                                     &self ) )
+            {
+                return {};
+            }
+            wchar_t dir[ MAX_PATH ] = {};
+            GetModuleFileNameW( self, dir, MAX_PATH );
+            return std::filesystem::path( dir ).parent_path() / L"br-settings.ini";
         }
     }
 
@@ -190,6 +188,8 @@ namespace br_carretas::settings
             g_settings.axle_masks[ i ] = -1;
             g_settings.suspension_height[ i ] = 50;
         }
+        g_settings.weight_total_kg = 0;
+        g_settings.grip_step = 0;
         g_settings.truck_axle_mask = -1;
         g_settings.reverse_lift = true;
         g_settings.cargo_restore = true;
@@ -267,6 +267,10 @@ namespace br_carretas::settings
             g_settings.suspension_height[ i ] =
                 h >= 0 && h <= 100 ? ( h + 2 ) / 5 * 5 : 50;
         }
+        const int total = GetPrivateProfileIntW( L"weight", L"total", 0, path.c_str() );
+        g_settings.weight_total_kg = total >= 0 && total <= 400000 ? total : 0;
+        const int grip = GetPrivateProfileIntW( L"grip", L"step", 0, path.c_str() );
+        g_settings.grip_step = grip >= 0 && grip <= 4 ? grip : 0;
         g_settings.truck_axle_mask = GetPrivateProfileIntW(
             L"axle_lift", L"truck", -1, path.c_str() );
         g_settings.reverse_lift = GetPrivateProfileIntW( L"axle_lift", L"reverse_lift", 1, path.c_str() ) != 0;
@@ -340,6 +344,10 @@ namespace br_carretas::settings
             WritePrivateProfileStringW( L"suspension", key_name_w,
                 std::to_wstring( g_settings.suspension_height[ i ] ).c_str(), path.c_str() );
         }
+        WritePrivateProfileStringW( L"weight", L"total",
+            std::to_wstring( g_settings.weight_total_kg ).c_str(), path.c_str() );
+        WritePrivateProfileStringW( L"grip", L"step",
+            std::to_wstring( g_settings.grip_step ).c_str(), path.c_str() );
         WritePrivateProfileStringW( L"axle_lift", L"truck",
             std::to_wstring( g_settings.truck_axle_mask ).c_str(), path.c_str() );
         WritePrivateProfileStringW( L"axle_lift", L"reverse_lift",

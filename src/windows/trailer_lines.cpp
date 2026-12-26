@@ -183,7 +183,8 @@ namespace br_carretas
             ? prism::offsets::field< void* >( truck, 0x1580 ) : nullptr;
 
         if ( pending_native_detach != nullptr &&
-             ( joint( pending_native_detach ) == nullptr || ++pending_native_age > 600 ) )
+             ( joint( pending_native_detach ) == nullptr || ++pending_native_age > 600 ||
+               GetTickCount64() - pending_native_since > 20000 ) )
         {
             pending_native_detach = nullptr;
         }

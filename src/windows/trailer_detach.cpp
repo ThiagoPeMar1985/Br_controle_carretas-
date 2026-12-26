@@ -57,6 +57,8 @@ namespace br_carretas
             pre_detach_fn( parent, trailer );
         }
 
+        trailer_weight_to_native( trailer );
+
         play_brace_sound( trailer, false );
         vcall< prism::physics_trailer_u_set_trailer_brace_fn >( trailer, prism::offsets::vfunc_set_brace, true );
 

@@ -429,10 +429,7 @@ namespace br_carretas
             CCore::g_instance->info( "connect {:p}: native attach via trailer-of-interest", trailer );
             for ( void* t = trailer; t != nullptr; )
             {
-                unmark_detached( t );
-                unmark_plugin_detached( t );
-                const int ti = canon_index_of( t );
-                if ( ti >= 0 ) detached_idx[ ti ] = false;
+                release_detach_marks( t );
                 void* next = prism::offsets::field< void* >( t, prism::offsets::trailer_slave );
                 if ( next == t || next == trailer ) break;
                 t = ( next != nullptr && joint( next ) != nullptr ) ? next : nullptr;
@@ -451,10 +448,7 @@ namespace br_carretas
 
         for ( void* t = trailer; t != nullptr; )
         {
-            unmark_detached( t );
-            unmark_plugin_detached( t );
-            const int ti = canon_index_of( t );
-            if ( ti >= 0 ) detached_idx[ ti ] = false;
+            release_detach_marks( t );
             void* next = prism::offsets::field< void* >( t, prism::offsets::trailer_slave );
             if ( next == t || next == trailer ) break;
             t = ( next != nullptr && joint( next ) != nullptr ) ? next : nullptr;
@@ -1252,6 +1246,36 @@ namespace br_carretas
         return chain_look_hook->get_original< chain_look_fn >()( a1, node, a3 );
     }
 
+    using node_unlink_fn = void* __fastcall( void* /*node*/ );
+    // 293 - hook: flag "na lista" ligada com elo prev/next morto derruba o
+    // unlink nativo - desmarca a flag para o original pular o relink
+    void* __fastcall hk_node_unlink( void* node )
+    {
+        __try
+        {
+            auto* fl = reinterpret_cast< uint32_t* >(
+                static_cast< uint8_t* >( node ) + 0x44 );
+            if ( ( *fl & 1 ) != 0 )
+            {
+                void* prev = *reinterpret_cast< void** >( node );
+                void* next = *reinterpret_cast< void** >(
+                    static_cast< uint8_t* >( node ) + 8 );
+                if ( prev == nullptr || next == nullptr ||
+                     !readable_ptr( prev ) || !readable_ptr( next ) )
+                {
+                    *fl &= ~1u;
+                    static int unl_logged = 0;
+                    if ( unl_logged++ < 8 )
+                        CCore::g_instance->warning(
+                            "unlink: elo morto no {:p} prev {:p} next {:p}",
+                            node, prev, next );
+                }
+            }
+        }
+        __except ( EXCEPTION_EXECUTE_HANDLER ) {}
+        return node_unlink_hook->get_original< node_unlink_fn >()( node );
+    }
+
     using chain_maint_fn = float __fastcall( void* /*node*/, float /*arg*/ );
     // 287 - hook de diagnostico: conta nos processados pelo mantenedor e loga
     // religacoes (mudanca em +0x68/+0x210) durante a janela de eventos
@@ -1817,6 +1841,7 @@ namespace br_carretas
         void* t = prism::offsets::field< void* >( self, prism::offsets::game_actor_trailer );
         CCore::g_instance->info( "fn191 pós-dispatcher: trailer={:p} junta={:p}",
                                  t, t != nullptr ? joint( t ) : nullptr );
+        if ( t != nullptr ) trailer_weight_to_native( t );
         if ( t != nullptr && joint( t ) == nullptr )
         {
             pending_native_detach = nullptr;
@@ -1850,6 +1875,7 @@ namespace br_carretas
 
             pending_native_detach = t;
             pending_native_age = 0;
+            pending_native_since = GetTickCount64();
             CCore::g_instance->info( "fn191: junta ainda viva - desengate nativo pendente {:p}", t );
         }
 
@@ -2072,11 +2098,14 @@ namespace br_carretas
 
         if ( head != nullptr && joint( head ) != nullptr )
         {
-            unmark_detached( head );
-            const int hi = canon_index_of( head );
-            if ( hi >= 0 ) detached_idx[ hi ] = false;
+            release_detach_marks( head );
             attach_target = nullptr;
             unhide_detached();
+            if ( pending_native_detach == head )
+            {
+                pending_native_detach = nullptr;
+                pending_native_age = 0;
+            }
         }
     }
 
@@ -2570,6 +2599,17 @@ namespace br_carretas
             }
         }
 
+        if ( const auto addr = validated_va( 0x140237A10 ) )
+        {
+            node_unlink_hook = CCore::g_instance->get_hooks_manager()->register_function_hook(
+                "node_unlink", addr,
+                reinterpret_cast< uint64_t >( &hk_node_unlink ) );
+            if ( node_unlink_hook != nullptr )
+            {
+                node_unlink_hook->hook();
+            }
+        }
+
         if ( const auto addr = validated_va( 0x141248750 ) )
         {
             static constexpr uint8_t stub[] = {
@@ -2935,6 +2975,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &hk_chain_accum ), 237, "hk_chain_accum" );
             fn_index_add( fn_addr_of( &hk_chain_walk ), 320, "hk_chain_walk" );
             fn_index_add( fn_addr_of( &hk_chain_look ), 327, "hk_chain_look" );
+            fn_index_add( fn_addr_of( &hk_node_unlink ), 328, "hk_node_unlink" );
             fn_index_add( fn_addr_of( &dump_phys_chain ), 238, "dump_phys_chain" );
             fn_index_add( fn_addr_of( &run_native_connect ), 186, "run_native_connect" );
             fn_index_add( fn_addr_of( &hk_trailer_connect_a ), 187, "hk_trailer_connect_a" );

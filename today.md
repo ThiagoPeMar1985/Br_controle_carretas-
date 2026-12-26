@@ -1,4 +1,267 @@
-# Sessão 23/12/2026 — monitor de corrente (higienização por tick)
+# Sessão 26/12/2026 — peso por carreta/cavalo + aderência
+
+## Ficha de estacionada apagada no engate (11:38 — compilada e instalada)
+
+Cenário do usuário: desatrelou T2, reatrelou T2 no cavalo, atrelou o
+conjunto T0+T1 atrás — voltou ao conjunto nativo — e no carregamento
+as carretas voaram. A ficha de "estacionada" (marca de solta + pose
+estacionada + teleporte pendente + pin de 300 frames) sobrevivia ao
+re-engate e a restauração de carga executava a ficha velha, teleportando
+carreta atrelada pra posição antiga no respawn. Corrigido: o engate
+(botão, tecla do plugin e tecla T nativa) mata a ficha INTEIRA, e o
+vigia do pin confere a junta a cada frame — atrelou, o pin para.
+
+## Crashes dos obstáculos extras — resolvido de vez (12:05)
+
+Três crashes seguidos, todos 1-90ms após o plugin inserir os dois clones
+de obstáculo na lista da pista. O clone era um memcpy de 0x100 bytes,
+mas o jogo lê campos até +0x344 perseguindo ponteiros internos — cada
+crash num campo diferente (+0x228, +0x2f0, +0x344). Evolução: (1) clone
+só nasce quando a carreta PERDEU o obstáculo dela (nunca por cima de
+obstáculo vivo); (2) fim do buffer fabricado — o clone agora reutiliza
+um elemento MORTO real do mesmo container, ressuscitado e reposicionado
+(todos os ponteiros internos válidos). Quando a carreta atrela, o
+elemento volta ao estado morto — sem gambiarra na lista.
+
+## Hook de proteção no unlink (13:10 — compilada e instalada)
+
+Crash com o jogo parado: rotina nativa de "tirar da lista" encontrou
+nó com flag "estou na lista" ligada mas elos zerados — escreveu em
+endereço 0. Novo hook na rotina (exe+0x237A10): elo morto + flag ligada
+→ só apaga a flag e o código nativo pula a parte que quebrava. Loga
+"unlink: elo morto" quando age.
+
+## Sistema de peso implementado (12:05 — compilada, instalada)
+
+Reclamação do usuário: caminhão vazio (25t) e carregado (74t) dirigem
+igual. Investigação ao vivo: a massa EXISTE no jogo — o corpo físico
+das carretas carrega ~30t carregadas e cada carreta publica em +0x4B8
+o peso que empurra no veículo da frente (tare+carga, sobe ao carregar).
+O ETS2 só transforma pouco disso em dificuldade.
+
+- `trailer+0x4B8` = empurrão de massa no veículo da frente — o jogo
+  recalcula por evento (não por frame), escrita persistida funciona.
+- `chassis+0x18C` (chassis = veículo+0x1F8) = massa efetiva própria:
+  cavalo 10410 (tara 7000 + combustível/motorista), carretas
+  4400+carga. Mesmo modelo: recompute por evento, escrita persiste.
+
+Implementado o vigia `weight_watch` (fn320, trailer_loadunload.cpp):
+lê a base nativa, soma o extra do usuário, reescreve UMA vez por
+mudança; se o jogo recalcula (evento de carga), o vigia rebaseia e
+reaplica. `[weight]` no ini: `trailer_N` (extra por slot),
+`total` (dividido igual entre as carretas), `truck` (extra do cavalo).
+
+UI na aba Carretas, seção "Peso": "Peso da carga" (total dividido
+por N), "Peso do cavalo" (extra na massa do caminhão), e por coluna
+"Peso" (extra só daquela carreta). O extra entra nos DOIS canais da
+carreta: +0x4B8 (empurra mais no da frente) e +0x18C (ela pesa mais).
+
+## Aderência proporcional ao peso (14:22 — compilada e instalada)
+
+Tabela do usuário: multiplicador de grip = 1 + toneladas/10
+(0t=x1, 10t=x2, 20t=x3 ... 70t=x8). Automático por veículo — esvaziou
+volta a ~x1, carregado escala sozinho. O peso que conta pro grip de
+cada veículo = massa própria + massa de TUDO que está atrás na
+corrente (a última carreta pressiona o dolly, o dolly+traseira
+pressionam a T0, o conjunto inteiro pressiona o cavalo) — é a carga
+real que os pneus sustentam. Implementado em weight_watch como
+fator `1 + tail_mass[i]/10000` multiplicando o grip_native e o
+grip_step manual (que continua valendo por cima).
+
+## Dolly sem peso de carga (14:15 — compilada e instalada)
+
+Regra nova do usuário: o dolly não é carreta de carga — a carga divide
+só entre as carretas de verdade. Detecção do dolly: posição do meio da
+corrente (i>0 e i<count-1) E `chassis_data+0x628 == 2` (gancho traseiro
+tipo slave/dolly — mesmo marcador que o acoplamento já usa em
+trailer_coupling.cpp:446). Dolly fica 100% nativo (massa e empuxo).
+Ex: 47.250kg com carreta+dolly+carreta → 23.625kg em cada carreta.
+
+PENDENTE de verificação ao vivo: confirmar que o dolly real lê +0x628==2
+(se não ler, o campo não distingue e o fallback é posição do meio).
+
+## Dolly sem peso de carga (14:06 — compilada e instalada)
+
+Regra nova do usuário: o dolly não é carreta de carga. Posições do
+meio da corrente (i>0 e i<count-1) ficam com peso nativo — sem parte
+da carga, sem empuxo extra. A parte de cada dolly transfere para a
+ÚLTIMA carreta (ela pesa e empurra tare + share×(1+dollies)). T0 e
+demais não-middles seguem com share normal. Texto da UI: "N kg na
+última, dolly nativo" quando count>2.
+
+Obs da investigação: is_trailer_obj (vtbl[99]==0x140789C20) FALHA nas
+carretas atuais do conjunto — vf99 real = 0x7755d0 (classe de carreta
+diferente). Anchor + hold pulam trailers por causa disso — só o
+cavalo é ancorado de fato; trailers congelam por estarem jointados.
+Provável causa residual do dolly escorregar. Pendente: aceitar a
+classe 0x7755d0 no check.
+
+## Âncora de velocidade no freio de mão (13:44 — compilada e instalada)
+
+Sintoma persistente: mesmo com o empuxo corrigido, T1/T2 deslizavam de
+lado com o freio de mão puxado (rodas travadas perdem atrito lateral).
+Diagnóstico do usuário confirmado: a física de pneu do jogo não segura
+veículo pesado parado — forçar mais freio/aderência só piora.
+
+Solução: `parking_hold_update` agora também ANCORA — com o freio de mão
+puxado e o cavalo abaixo de ~0.5 m/s, zera a velocidade linear
+(inner+0xD0, vec4) do cavalo e de cada carreta do comboio por frame.
+O conjunto não pode ganhar movimento, em qualquer direção. Soltou o
+freio de mão, para de escrever no mesmo instante.
+
+13:49 — a âncora só zerava velocidade LINEAR; o dolly girava no engate
+(velocidade angular inner+0xE0..0xE8 viva: T1 com 0.44 rad/s de guinada)
+e arrastava a última carreta de lado. Layout do corpo confirmado ao vivo:
++0xA0 pos vec4, +0xB0 rotação quat (norma 1), +0xD0 vel linear vec4,
++0xE0 vel angular vec3 (+0xEC = FLT_MAX, não tocar). Âncora agora zera
+os dois: linear (4 floats em +0xD0) e angular (3 floats em +0xE0).
+
+13:55 — zerar velocidade não bastava: o solver REGERA a velocidade
+angular a cada tick de física (dolly pende no engate como pêndulo).
+A âncora virou ÂNCORA DE POSE: no engate, captura posição (+0xA0)
+e rotação (+0xB0) de cada corpo; a cada frame restaura a pose e zera
+vel linear+angular. Se a pose divergir >1.5m (teleporte), recaptura.
+Diag paralelo: carga por roda (wheelset+0x260, Newtons) reflete só a
+massa NATIVA (~5.6t/carreta) — os pneus não sentem o peso extra; e o
+jogo recalcula o array por tick (escrita revertida <1s). Fonte real
+da carga fica na suspensão — investigação futura se quiser física
+natural sem âncora.
+
+## Força fantasma no engate corrigida (13:37 — compilada e instalada)
+
+Sintoma: o conjunto era puxado para trás com o freio de mão puxado —
+no plano, subindo ou descendo, independente da direção. Não era
+gravidade: era força artificial constante.
+
+Causa raiz cravada no exe: `trailer+0x4B8` é multiplicado por 9.81
+(constante lida em exe+0x202647d) e vira FORÇA real no engate
+(leitores em exe+0x54e87f e exe+0x5e3b7b). A carreta empurrava
+carga nativa + parte dividida — T0 empurrava 27t pesando 21.6t →
+~54 kN de empuxo fantasma arrastando o conjunto.
+
+Correção: o empuxo agora é o peso real da carreta — `tara + parte`
+(o mesmo alvo da massa em chassis+0x18C). Carreta pesa X e empurra X,
+zero força fantasma. Sem tara conhecida ainda, mantém o nativo.
+
+## Freio de mão proporcional à massa (13:30 — compilada e instalada)
+
+Sintoma: o conjunto escorregava para trás com o freio de mão puxado —
+até em lugar plano, com a carga original ou multiplicada.
+
+Diagnóstico ao vivo: freio aplicado normal (+0x760=1.0 em tudo) mas o
+conjunto de ~75t excedia o limite de atrito. Além disso o empuxo
+(+0x4B8) das carretas somava a carga nativa + a parte dividida —
+T0 empurrava 27t pesando 21.6t, força fantasma na junta.
+
+Implementado (ordem do usuário): `parking_hold_update()` — enquanto o
+freio de mão está puxado (canal `parking_brake` da telemetria), cada
+veículo recebe fator `1 + massa/20000` (cap 8) no canal de freio.
+Cavalo recebe fator proporcional à massa dele + soma do empuxo das
+carretas. Força de parada cresce com a carga → conjunto fica parado.
+
+## Hover das barras removido (13:19 — compilada e instalada)
+
+Pedido: o realce de hover nas barras/seletores atrapalhava a
+visualização (quase da cor da barra). Fix: FrameBgHovered,
+FrameBgActive, SliderGrab e SliderGrabActive fixados iguais às cores
+normais no bloco de estilo da janela — sliders, combos e campos não
+mudam mais de cor ao passar o mouse, em todas as abas. PopStyleColor
+16 -> 20.
+
+## Peso do cavalo automático pela tabela (13:13 — compilada e instalada)
+
+O usuário corrigiu de novo: o peso do cavalo é AUTOMÁTICO e fixo —
+2 eixos = 7t, 3 eixos = 9.5t, 4 eixos = 11t, sem opção.
+
+Causa real do "0 kg": a contagem de eixos usava chassis_data+0x5D0,
+que só existe nas carretas — no cavalo lê sempre 0. Fonte correta
+verificada ao vivo: eixos = rodas do wheelset (veículo+0x150 -> +0x178)
+dividido por 2. Cavalo = 6 rodas = 3 eixos; as 3 carretas = 4 rodas =
+2 eixos cada (bate com lc+0x08=2 e cd+0x5D0=2).
+
+A aba Opções -> Cavalo mostra o resultado: "Peso do cavalo: X kg
+(N eixos)" com a massa viva do chassi lida todo frame
+(`truck_weight_axles` novo em trailer_shared.hpp).
+
+## Peso do cavalo manual + slider por carreta removido (13:08 — compilada e instalada)
+
+Pedido do usuário:
+
+- Slider "Peso" individual removido de cada carreta — a divisão da
+  carga é sempre automática (`weight_manual_kg` removido das settings).
+- "Peso do cavalo" saiu da aba Carretas e virou um seletor na aba
+  Opções, seção Cavalo: `original / 7.000 (2e) / 9.500 (3e) / 11.000
+  (4e)` (`[weight] truck_sel` 0-3). Ao lado mostra o peso vivo lido do
+  chassi.
+- O bug do "0 kg" foi contornado de vez: antes o valor dependia de
+  contar os eixos do cavalo (a leitura falhava e nada era escrito);
+  agora o alvo vem direto do seletor. `truck_weight_written` mostra a
+  massa viva do chassi todo frame, não só quando o plugin escreve.
+
+## Fonte da carga corrigida: evento "job" da telemetria (12:49 — compilada e instalada)
+
+Bug reportado: "Peso da carga: vazio" com carreta carregada. A leitura
+por `trailer+0x148 -> +0x164` falhava — ao vivo, +0x148 aponta para um
+objeto compartilhado (0x257806d8090, o mesmo nas 3 carretas), não para
+o `trailer_u`. O peso que o jogo mostra no Esc/F3 vem da configuração
+do frete.
+
+Fonte nova: evento `SCS_TELEMETRY_EVENT_configuration`, config id
+"job" -> atributo `cargo.mass` (float, kg) + `cargo.loaded` (bool).
+`weight_telemetry_config` publica em `job_cargo_kg` (atômico);
+`weight_watch` usa esse total em vez da varredura de unidades.
+Registrado em `weight_register_events()` no init do módulo.
+
+## Multiplicador de carga (12:43 — compilada e instalada)
+
+Pedido do usuário: multiplicar o peso da carga lido do jogo para rodar
+mais pesado de propósito. Novo seletor na seção Peso da aba Carretas:
+x1/x2/x3/x4 (`[weight] mult` 0-3). O texto mostra o valor já
+multiplicado — ex: 17t lidas do jogo ×3 = 51t, divididas pelas
+carretas. O valor manual por carreta continua prevalecendo por cima.
+
+## Peso refeito conforme a ordem do usuário (12:42 — compilada e instalada)
+
+O usuário corrigiu a especificação — a versão anterior (3 sliders) não
+era o pedido:
+
+- **Peso da carga**: 100% automático — lido do jogo (`trailer_u+0x164`
+  por carreta, soma = total), dividido pelo número de carretas. Na tela
+  aparece só texto ("Peso da carga: X kg — Y kg em cada carreta"), sem
+  barra para mexer.
+- **Peso do cavalo**: automático pela tabela do usuário — conta os
+  eixos do caminhão (chassis_data+0x5D0) e escreve a massa efetiva
+  (chassis+0x18C): 2 eixos = 7000 kg, 3 eixos = 9500 kg, 4 eixos =
+  11000 kg. Valor absoluto, não extra.
+- **Por carreta**: cada coluna mostra o peso dividido dela; se o
+  usuário arrasta para outro valor, o manual prevalece (`[weight]
+  trailer_N`; 0 = volta ao automático).
+- **Aderência**: seletor fixo em vez de porcentagem — 1.00x, 1.25x,
+  1.50x, 1.75x, 2.00x sobre o multiplicador nativo do wheelset
+  (`[grip] step` 0-4).
+
+O slider antigo de "Peso da carga" e o de "Peso do cavalo" saíram da
+tela — os dois são automáticos agora.
+
+## Aderência + carga automática (12:24 — compilada e instalada)
+
+**Aderência:** com o peso extra, carreta estacionada em ladeira com
+freio de mão escorregava — o torque máximo de frenagem por roda é
+limitado pelo multiplicador do wheelset (`veículo+0x150` → `+0x2A8`,
+nativo 1.0), que entra na fórmula do solver de freio
+(0x1408EAC24 → 0x1408EAED4). Slider "Aderência" na seção Peso
+(`[grip] boost`, 0-200%): o vigia multiplica `+0x2A8` nas carretas e
+no cavalo — mais força segurando a roda na subida. Se ainda deslizar,
+o próximo candidato é o atrito do pneu em si (`+0x2C4`).
+
+**Carga automática (pedido do usuário):** o vigia lê a massa de carga
+de cada carreta pela unidade de jogo — `carreta+0x148` (core_vehicle_u)
+→ `+0x164` (cargo_mass, trailer_u.hpp). Quando o total muda (carregou/
+descarregou), o plugin escreve sozinho o "Peso da carga" = soma das
+cargas, que divide igual entre as carretas. Exemplo do usuário: 15t
+em 3 carretas = 5t cada. Os extras manuais por carreta NÃO são
+tocados — o usuário soma por cima se quiser. Total manual também
+sobrevive: só atualiza quando a carga real muda.
 
 ## ABA DEBUG implementada (10:14 — compilada e instalada)
 
@@ -812,3 +1075,17 @@ desaparece durante os ciclos de engate/desengate e o tráfego atropela ela.**
   é o próximo desassembly (os registros nascem junto com a ligação —
   `0x1412C04F0/0x1412C0580` no construtor são os candidatos). O achado vem para o
   usuário autorizar antes de qualquer linha.
+
+## 14:33 - remove multiplicador de carga + ancora so em carreta acomodada
+- weight_mult removido de tudo (settings, ini, UI, formula); carga = peso nativo / carretas de verdade
+- ancora de pose agora so segura carreta engatada ha 90+ frames; jointless/pending_detach livres (corrige voo no atrelar/desatrelar)
+
+## 14:53 - dolly detectado por altura do engate frontal
+- trailer+0x468 < 1.0m = langa (dolly); ~1.3m = pino-mestre (carreta de carga)
+- carga divide so entre carretas de carga; dolly volta a pressionar so o peso nativo na traseira da frente
+- UI mostra so o total da carga
+
+## 14:59 - peso volta a nativo no desatrelamento + porta de acomodacao
+- trailer_weight_to_native(): reverte +0x4B8 e chassis+0x18C ao nativo ANTES da junta soltar (detach.cpp e caminho nativo fn191)
+- share so aplica a carreta engatada ha 90+ frames (settled) - atrelamento conclui leve, peso volta depois
+- dolly via hook_locator.y<1.0 (langa vs pino-mestre)

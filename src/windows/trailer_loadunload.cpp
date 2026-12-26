@@ -1,6 +1,9 @@
 #include "trailer_shared.hpp"
 #include "trailer_coupling_internal.hpp"
 
+#include "scssdk_telemetry_event.h"
+#include "common/scssdk_telemetry_common_configs.h"
+
 #include "core.hpp"
 #include "prism/offsets.hpp"
 #include "settings/settings.hpp"
@@ -370,6 +373,211 @@ namespace br_carretas
         }
     }
 
+    // reverte a massa da carreta para a nativa — chamado no evento de
+    // desatrelamento para ela assentar leve, antes da junta soltar
+    void trailer_weight_to_native( void* t )
+    {
+        const int i = canon_index_of( t );
+        if ( i < 0 || !readable_ptr( t ) || !is_trailer_obj( t ) ) return;
+        const float base = weight18_native[ i ] > 0.f ? weight18_native[ i ] : weight_native[ i ];
+        if ( base <= 0.f ) return;
+        void* ch = readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x1F8 )
+            ? prism::offsets::field< void* >( t, 0x1F8 ) : nullptr;
+        if ( ch != nullptr && readable_ptr( ch ) )
+        {
+            prism::offsets::field< float >( ch, 0x18C ) = base;
+            weight18_written[ i ] = base;
+        }
+        prism::offsets::field< float >( t, prism::offsets::trailer_total_mass ) = base;
+        weight_written[ i ] = base;
+    }
+
+    // 320 - soma o peso do usuario sobre a massa que a carreta empurra para o
+    // veiculo da frente; o jogo so recomputa em evento, uma escrita por mudanca
+    void weight_watch()
+    {
+        if ( pending_native_detach != nullptr && joint( pending_native_detach ) != nullptr &&
+             GetTickCount64() - pending_native_since > 20000 )
+        {
+            pending_native_detach = nullptr;
+        }
+        static const float grip_steps[] = { 1.f, 1.25f, 1.5f, 1.75f, 2.f };
+        uint32_t count = 0;
+        while ( count < max_trailers && canon[ count ] != nullptr ) ++count;
+        const float cargo_total = job_cargo_kg.load( std::memory_order_relaxed );
+        if ( cargo_total != last_cargo_total_kg )
+        {
+            last_cargo_total_kg = cargo_total;
+            settings::g_settings.weight_total_kg = static_cast< int32_t >( cargo_total + 0.5f );
+            settings::save();
+            CCore::g_instance->info( "peso: carga total {:.0f} kg - dividida entre {} carretas",
+                static_cast< double >( cargo_total ), count );
+        }
+        // dolly = engate frontal baixo (langa); semirreboque engata alto (pino-mestre)
+        bool dolly[ max_trailers ] = {};
+        bool settled[ max_trailers ] = {};
+        static uint32_t weight_joint_frames[ max_trailers ] = {};
+        uint32_t real_count = 0;
+        for ( uint32_t i = 0; i < count; ++i )
+        {
+            void* t = canon[ i ];
+            const bool ok = t != nullptr && readable_ptr( t ) && is_trailer_obj( t );
+            const bool jointed = ok && t != pending_native_detach && joint( t ) != nullptr;
+            weight_joint_frames[ i ] = jointed ? weight_joint_frames[ i ] + 1 : 0;
+            settled[ i ] = weight_joint_frames[ i ] >= 90;
+            dolly[ i ] = ok &&
+                prism::offsets::field< float >( t, prism::offsets::vehicle_hook_locator + 4 ) < 1.0f;
+            if ( !dolly[ i ] ) ++real_count;
+        }
+        const float share = settings::g_settings.weight_total_kg > 0 && real_count > 0
+            ? static_cast< float >( settings::g_settings.weight_total_kg )
+                / static_cast< float >( real_count ) : 0.f;
+        float tail_mass[ max_trailers ] = {};
+        float tail_total = 0.f;
+        for ( int i = static_cast< int >( count ) - 1; i >= 0; --i )
+        {
+            tail_total += weight18_native[ i ] + ( !dolly[ i ] ? share : 0.f );
+            tail_mass[ i ] = tail_total;
+        }
+        for ( uint32_t i = 0; i < max_trailers; ++i )
+        {
+            void* t = canon[ i ];
+            if ( t == nullptr || !readable_ptr( t ) || !is_trailer_obj( t ) )
+            {
+                weight_native[ i ] = 0.f;
+                weight_written[ i ] = 0.f;
+                weight18_native[ i ] = 0.f;
+                weight18_written[ i ] = 0.f;
+                grip_native[ i ] = 0.f;
+                grip_written[ i ] = 0.f;
+                continue;
+            }
+            const float cur = prism::offsets::field< float >( t, prism::offsets::trailer_total_mass );
+            if ( cur != weight_written[ i ] ) weight_native[ i ] = cur;
+            void* ch = readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x1F8 )
+                ? prism::offsets::field< void* >( t, 0x1F8 ) : nullptr;
+            const float own = ch != nullptr && readable_ptr( ch )
+                ? prism::offsets::field< float >( ch, 0x18C ) : 0.f;
+            if ( own != weight18_written[ i ] ) weight18_native[ i ] = own;
+            const float want = share > 0.f && !dolly[ i ] && settled[ i ] ? share : 0.f;
+            const float target = weight18_native[ i ] > 0.f ? weight18_native[ i ] + want
+                : weight_native[ i ];
+            if ( cur != target )
+            {
+                prism::offsets::field< float >( t, prism::offsets::trailer_total_mass ) = target;
+                weight_written[ i ] = target;
+                CCore::g_instance->info( "peso: slot {} empurra {:.0f} kg (tara {:.0f})",
+                    i, static_cast< double >( target ), static_cast< double >( weight18_native[ i ] ) );
+            }
+            const float target18 = weight18_native[ i ] + want;
+            if ( ch != nullptr && target18 > 0.f && own != target18 )
+            {
+                prism::offsets::field< float >( ch, 0x18C ) = target18;
+                weight18_written[ i ] = target18;
+                CCore::g_instance->info( "peso: slot {} pesa {:.0f} kg (base {:.0f})",
+                    i, static_cast< double >( target18 ), static_cast< double >( weight18_native[ i ] ) );
+            }
+            void* ws = readable_ptr( reinterpret_cast< uint8_t* >( t ) + 0x150 )
+                ? prism::offsets::field< void* >( t, 0x150 ) : nullptr;
+            const uint64_t wn = ws != nullptr && readable_ptr( ws )
+                ? prism::offsets::field< uint64_t >( ws, 0x178 ) : 0;
+            const float grip = wn > 0 && wn <= 32
+                ? prism::offsets::field< float >( ws, 0x2A8 ) : 0.f;
+            if ( grip != grip_written[ i ] ) grip_native[ i ] = grip;
+            const float gtarget = grip_native[ i ] * grip_steps[ settings::g_settings.grip_step ]
+                * ( 1.f + tail_mass[ i ] / 10000.f );
+            if ( wn > 0 && wn <= 32 && gtarget > 0.f && grip != gtarget )
+            {
+                prism::offsets::field< float >( ws, 0x2A8 ) = gtarget;
+                grip_written[ i ] = gtarget;
+                CCore::g_instance->info( "aderencia: slot {} x{:.2f} (base {:.2f})",
+                    i, static_cast< double >( gtarget ), static_cast< double >( grip_native[ i ] ) );
+            }
+        }
+
+        auto* game_actor = CCore::g_instance->get_game_actor();
+        void* truck = game_actor != nullptr
+            ? prism::offsets::field< void* >( game_actor, prism::offsets::game_actor_truck ) : nullptr;
+        if ( truck == nullptr || !readable_ptr( truck ) || is_trailer_obj( truck ) )
+        {
+            truck_weight_written = 0.f;
+            return;
+        }
+        void* tws = readable_ptr( reinterpret_cast< uint8_t* >( truck ) + 0x150 )
+            ? prism::offsets::field< void* >( truck, 0x150 ) : nullptr;
+        const uint64_t twn = tws != nullptr && readable_ptr( tws )
+            ? prism::offsets::field< uint64_t >( tws, 0x178 ) : 0;
+        const uint64_t axles = twn >= 4 && twn <= 8 && twn % 2 == 0 ? twn / 2 : 0;
+        truck_weight_axles = static_cast< int >( axles );
+        static const float truck_masses[] = { 0.f, 0.f, 7000.f, 9500.f, 11000.f };
+        const float ttarget = axles >= 2 && axles <= 4 ? truck_masses[ axles ] : 0.f;
+        void* tch = readable_ptr( reinterpret_cast< uint8_t* >( truck ) + 0x1F8 )
+            ? prism::offsets::field< void* >( truck, 0x1F8 ) : nullptr;
+        if ( tch == nullptr || !readable_ptr( tch ) ) return;
+        const float town = prism::offsets::field< float >( tch, 0x18C );
+        truck_weight_written = town;
+        if ( ttarget > 0.f && town != ttarget )
+        {
+            prism::offsets::field< float >( tch, 0x18C ) = ttarget;
+            truck_weight_written = ttarget;
+            CCore::g_instance->info( "peso: cavalo {:.0f} kg ({} eixos, base {:.0f})",
+                static_cast< double >( ttarget ), axles, static_cast< double >( town ) );
+        }
+        if ( twn > 0 && twn <= 32 )
+        {
+            const float tgrip = prism::offsets::field< float >( tws, 0x2A8 );
+            if ( tgrip != truck_grip_written ) truck_grip_native = tgrip;
+            const float truck_load = ( ttarget > 0.f ? ttarget : town ) + tail_total;
+            const float ttarget_g = truck_grip_native * grip_steps[ settings::g_settings.grip_step ]
+                * ( 1.f + truck_load / 10000.f );
+            if ( ttarget_g > 0.f && tgrip != ttarget_g )
+            {
+                prism::offsets::field< float >( tws, 0x2A8 ) = ttarget_g;
+                truck_grip_written = ttarget_g;
+                CCore::g_instance->info( "aderencia: cavalo x{:.2f} (base {:.2f})",
+                    static_cast< double >( ttarget_g ), static_cast< double >( truck_grip_native ) );
+            }
+        }
+    }
+
+    // evento de configuracao do frete: extrai cargo.mass e cargo.loaded do job
+    void weight_telemetry_config( const scs_event_t, const void* const event_info,
+        const scs_context_t )
+    {
+        const auto* cfg = static_cast< const scs_telemetry_configuration_t* >( event_info );
+        if ( cfg == nullptr || cfg->id == nullptr || cfg->attributes == nullptr ) return;
+        if ( strcmp( cfg->id, SCS_TELEMETRY_CONFIG_job ) != 0 ) return;
+        float mass = 0.f;
+        bool loaded = true;
+        for ( const scs_named_value_t* a = cfg->attributes; a->name != nullptr; ++a )
+        {
+            if ( strcmp( a->name, SCS_TELEMETRY_CONFIG_ATTRIBUTE_cargo_mass ) == 0 &&
+                 a->value.type == SCS_VALUE_TYPE_float )
+            {
+                mass = a->value.value_float.value;
+            }
+            else if ( strcmp( a->name, SCS_TELEMETRY_CONFIG_ATTRIBUTE_is_cargo_loaded ) == 0 &&
+                      a->value.type == SCS_VALUE_TYPE_bool )
+            {
+                loaded = a->value.value_bool.value;
+            }
+        }
+        const float kg = loaded && mass > 0.f && mass <= 400000.f ? mass : 0.f;
+        job_cargo_kg.store( kg, std::memory_order_relaxed );
+        CCore::g_instance->info( "peso: job config - carga {:.0f} kg{}", static_cast< double >( kg ),
+            loaded ? "" : " (nao embarcada)" );
+    }
+
+    void weight_register_events()
+    {
+        const auto* init_params = CCore::g_instance->get_init_params();
+        if ( init_params->register_for_event( SCS_TELEMETRY_EVENT_configuration,
+             &weight_telemetry_config, nullptr ) != SCS_RESULT_ok )
+        {
+            CCore::g_instance->warning( "peso: evento de configuracao indisponivel" );
+        }
+    }
+
     // 118 - por frame: vigia o respawn de carga e enfileira o restore
     void coupling_parked_update()
     {
@@ -381,6 +589,7 @@ namespace br_carretas
             CCore::g_instance->info( "cabo: g_trailer_cables_mode 3 passado apos a entrega" );
         }
         chain_monitor();
+        weight_watch();
         workshop_respawn_update();
         garage_update();
 
@@ -578,6 +787,12 @@ namespace br_carretas
                 watch_frames[ i ] = 0;
                 continue;
             }
+            if ( joint( t ) != nullptr )
+            {
+                watch_frames[ i ] = 0;
+                watch_pin_valid[ i ] = false;
+                continue;
+            }
             if ( watch_pin_valid[ i ] )
                 phys_pin( t, watch_pin[ i ] );
         }
@@ -724,6 +939,16 @@ namespace br_carretas
         for ( auto& p4 : lu_inner_pos ) { for ( auto& k : p4 ) k = 0.f; }
         for ( auto& p : reload_chain ) p = nullptr;
         reload_frames = 0;
+        for ( auto& w : weight_native ) w = 0.f;
+        for ( auto& w : weight_written ) w = 0.f;
+        for ( auto& w : weight18_native ) w = 0.f;
+        for ( auto& w : weight18_written ) w = 0.f;
+        for ( auto& w : grip_native ) w = 0.f;
+        for ( auto& w : grip_written ) w = 0.f;
+        truck_weight_written = 0.f;
+        truck_grip_native = 0.f;
+        truck_grip_written = 0.f;
+        last_cargo_total_kg = -1.f;
     }
 
     namespace
@@ -735,6 +960,7 @@ namespace br_carretas
             fn_index_add( fn_addr_of( &carry_set_brace ), 117, "carry_set_brace" );
             fn_index_add( fn_addr_of( &coupling_parked_update ), 118, "coupling_parked_update" );
             fn_index_add( fn_addr_of( &chain_monitor ), 316, "chain_monitor" );
+            fn_index_add( fn_addr_of( &weight_watch ), 320, "weight_watch" );
             fn_index_add( fn_addr_of( &loadunload_reset ), 306, "loadunload_reset" );
             return true;
         }();

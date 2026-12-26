@@ -383,13 +383,22 @@ namespace br_carretas
         CCore::g_instance->info( "trailer state reset" );
     }
 
-    // 075 - solta as marcas de desengate pra reengatar pela tecla T
+    // 075 - solta as marcas de desengate pra reengatar pela tecla T;
+    // engatou = a ficha de estacionada morre inteira (pose, carry e pin)
     void release_detach_marks( void* t )
     {
         unmark_detached( t );
         unmark_plugin_detached( t );
         const int ci = canon_index_of( t );
-        if ( ci >= 0 ) detached_idx[ ci ] = false;
+        if ( ci < 0 ) return;
+        detached_idx[ ci ] = false;
+        parked_xform_valid[ ci ] = false;
+        carry_hold[ ci ] = false;
+        carry_park[ ci ] = 0;
+        watch_frames[ ci ] = 0;
+        watch_pin_valid[ ci ] = false;
+        own_head[ ci ] = false;
+        rejoined_frames[ ci ] = 0;
     }
 
     // 076 - antecessor canon acoplado da carreta
@@ -563,6 +572,8 @@ namespace br_carretas
         air_register_channels();
 
         coupling_register_channels();
+
+        weight_register_events();
 
         // valida a licença na abertura - o refresh por tick depende do
         // frame_end da telemetria, que não dispara no menu do jogo
@@ -908,6 +919,7 @@ namespace br_carretas
             update_steering( ImGui::GetIO().DeltaTime );
             update_air( ImGui::GetIO().DeltaTime );
             brake_boost_update();
+            parking_hold_update();
         }
         pt[ 11 ] = __rdtsc();
         pt[ 12 ] = __rdtsc();
@@ -1370,9 +1382,10 @@ namespace br_carretas
         }
         else
         {
-            void* previous = chain_parent_of( i, truck );
-            const bool chain_attached = attached && previous != nullptr &&
-                physical_parent == previous;
+            const bool chain_attached = attached && physical_parent != nullptr &&
+                readable_ptr( physical_parent ) && is_trailer_obj( physical_parent );
+            void* previous = chain_attached ? physical_parent
+                : chain_parent_of( i, truck );
             const bool previous_ready = previous != nullptr && previous != truck &&
                 readable_ptr( previous ) && is_trailer_obj( previous ) &&
                 joint( previous ) != nullptr;
@@ -1453,6 +1466,10 @@ namespace br_carretas
         ImGui::PushStyleColor( ImGuiCol_ChildBg, ui::pdv( 0x282828 ) );
         ImGui::PushStyleColor( ImGuiCol_Border, ui::pdv( 0x444444 ) );
         ImGui::PushStyleColor( ImGuiCol_FrameBg, ui::pdv( 0x020202 ) );
+        ImGui::PushStyleColor( ImGuiCol_FrameBgHovered, ui::pdv( 0x020202 ) );
+        ImGui::PushStyleColor( ImGuiCol_FrameBgActive, ui::pdv( 0x020202 ) );
+        ImGui::PushStyleColor( ImGuiCol_SliderGrab, ui::pdv( 0x4A6FA5 ) );
+        ImGui::PushStyleColor( ImGuiCol_SliderGrabActive, ui::pdv( 0x4A6FA5 ) );
         ImGui::PushStyleColor( ImGuiCol_TitleBg, ui::pdv( 0x232359 ) );
         ImGui::PushStyleColor( ImGuiCol_TitleBgActive, ui::pdv( 0x232359 ) );
         ImGui::PushStyleColor( ImGuiCol_Button, ui::pdv( 0x4A6FA5 ) );
@@ -1530,7 +1547,7 @@ namespace br_carretas
         }
 
         ImGui::End();
-        ImGui::PopStyleColor( 16 );
+        ImGui::PopStyleColor( 20 );
         ImGui::PopStyleVar( 5 );
     }
 
@@ -1570,6 +1587,10 @@ namespace br_carretas
 
         ImGui::SeparatorText( "Cavalo" );
         this->render_truck_lift();
+
+        ImGui::Text( "Peso do cavalo: %.0f kg (%d eixos)",
+            static_cast< double >( truck_weight_written ), truck_weight_axles );
+        ImGui::TextDisabled( "automático: 2 eixos = 7t · 3 eixos = 9.5t · 4 eixos = 11t" );
 
         ImGui::SeparatorText( "Assistente" );
         bool reverse_lift = settings::g_settings.reverse_lift;
@@ -1630,6 +1651,28 @@ namespace br_carretas
     void CTrailerManipulation::render_trailers_tab() const
     {
         render_cargo_restore_option();
+
+        ImGui::SeparatorText( "Peso" );
+        const int total = settings::g_settings.weight_total_kg;
+        if ( total > 0 )
+        {
+            ImGui::Text( "Peso da carga: %d kg", total );
+        }
+        else
+        {
+            ImGui::Text( "Peso da carga: vazio" );
+        }
+
+        int grip_step = settings::g_settings.grip_step;
+        ImGui::SetNextItemWidth( -1.f );
+        if ( ImGui::Combo( "##grip_step", &grip_step, "1.00x\0 1.25x\0 1.50x\0 1.75x\0 2.00x\0\0" ) )
+        {
+            settings::g_settings.grip_step = grip_step;
+            settings::save();
+        }
+        ImGui::TextWrapped( "Aderência" );
+        ImGui::TextDisabled( "aumenta a força que segura as rodas - ajuda a parar e segurar na subida" );
+
         ImGui::BeginChild( "##trailers", ImVec2( 0.f, 0.f ) );
         uint32_t canon_count = 0;
         while ( canon_count < max_trailers && canon[ canon_count ] != nullptr ) ++canon_count;

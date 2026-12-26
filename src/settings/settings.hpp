@@ -80,6 +80,10 @@ namespace br_carretas::settings
         float air_leak = 0.f;
         // mirror shadow layer: sombras desenhadas nos espelhos pelo plugin
         bool mirror_shadows = false;
+        // total da carga lido do jogo, em kg (preenchido pelo vigia)
+        int32_t weight_total_kg = 0;
+        // degrau de aderencia 0..4 -> multiplicador 1.00/1.25/1.50/1.75/2.00
+        int32_t grip_step = 0;
     };
 
     // diagnostic section for CCore::dlog - one flag per subsystem
@@ -100,7 +104,7 @@ namespace br_carretas::settings
     constexpr UINT KEY_JOYSTICK  = 0x01000000;
     constexpr UINT KEY_CODE_MASK = 0x000000FF;
 
-    // settings.ini ao lado da dll (pasta plugins de cada jogo)
+    // %APPDATA%\br_controle_de_carretas\settings.ini, shared by ETS2 and ATS
     void load();
     void save();
 

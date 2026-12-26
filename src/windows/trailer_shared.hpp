@@ -161,6 +161,9 @@ namespace br_carretas
         { 0x141284AE0, 0x141284ae0, ( const uint8_t* )"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x20\x48\x8b\xda\x49\x8b\xf8\x48\x8b\x52\x68", 24 },
         // 291 - chain_look - buscador de nó que anda +0x68 em laço e congela num anel
         { 0x1412FB6D0, 0x1412fb6d0, ( const uint8_t* )"\x48\x8b\xc4\x48\x89\x58\x08\x48\x89\x70\x10\x48\x89\x78\x18\x4c\x89\x70\x20\x55\x48\x8d\x68\xa1", 24 },
+        // 292 - node_unlink - desliga nó de lista intrusiva; quebra quando a
+        // flag "na lista" (+0x44) ficou ligada com prev/next zerados
+        { 0x140237A10, 0x140237a10, ( const uint8_t* )"\x40\x53\x48\x83\xec\x20\x8b\x41\x44\x48\x8b\xd9\xc1\xe8\x02\xa8\x01\x75\x11\xe8", 20 },
     };
 
     // 030 - confere o endereço fixo contra a assinatura (cache por chamada)
@@ -397,6 +400,7 @@ namespace br_carretas
     inline std::shared_ptr< CFunctionHook > chain_maint_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > chain_walk_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > chain_look_hook = nullptr;
+    inline std::shared_ptr< CFunctionHook > node_unlink_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > purecall_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trigger_action_hook = nullptr;
     inline std::shared_ptr< CFunctionHook > trailer_disconnect_hook = nullptr;
@@ -495,6 +499,7 @@ namespace br_carretas
 
     inline void* pending_native_detach = nullptr;
     inline uint32_t pending_native_age = 0;
+    inline uint64_t pending_native_since = 0;
 
     inline void* pending_orphans[ max_trailers ] = {};
     inline uint64_t orphan_sig[ max_trailers ][ 2 ] = {};
@@ -1012,6 +1017,24 @@ namespace br_carretas
     inline float watch_pin[ max_trailers ][ 4 ] = {};
     inline bool watch_pin_valid[ max_trailers ] = {};
 
+    // base nativa e ultimo valor escrito no empurro de massa (+0x4B8) por slot
+    inline float weight_native[ max_trailers ] = {};
+    inline float weight_written[ max_trailers ] = {};
+    // idem para a massa efetiva propria (chassis+0x18C); o ultimo par e do cavalo
+    inline float weight18_native[ max_trailers ] = {};
+    inline float weight18_written[ max_trailers ] = {};
+    inline float truck_weight_written = 0.f;
+    inline int truck_weight_axles = 0;
+    // base nativa e ultimo valor escrito da aderencia (wheelset+0x2A8); ultimo par e do cavalo
+    inline float grip_native[ max_trailers ] = {};
+    inline float grip_written[ max_trailers ] = {};
+    inline float truck_grip_native = 0.f;
+    inline float truck_grip_written = 0.f;
+    // massa de carga do frete atual, publicada pelo evento de configuracao "job"
+    inline std::atomic< float > job_cargo_kg{ 0.f };
+    // ultimo total de carga lido das unidades (alimenta o peso dividido)
+    inline float last_cargo_total_kg = -1.f;
+
     inline uint32_t rejoined_frames[ max_trailers ] = {};
 
     inline uint64_t carry_arm_tick = 0;
@@ -1194,12 +1217,14 @@ namespace br_carretas
     void release_all_axles();
     void brake_register_hooks();
     void brake_boost_update();
+    void parking_hold_update();
     void steering_install();
     void steering_reset();
     void air_register_channels();
     void update_air( float dt );
     bool coupling_install();
     void coupling_register_channels();
+    void weight_register_events();
     void coupling_parked_update();
     void render_cargo_restore_option();
     bool block_camera_zero_teleport( void* arg );
@@ -1213,6 +1238,7 @@ namespace br_carretas
     extern void* attach_target;
     extern void* canon[ max_trailers ];
     int canon_index_of( const void* t );
+    void trailer_weight_to_native( void* t );
     void release_detach_marks( void* t );
     void* canon_coupled_predecessor( void* t);
     bool trailer_is_live( const void* t );
